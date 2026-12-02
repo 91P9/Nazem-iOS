@@ -1,0 +1,418 @@
+name: Build Nazem IPA
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Build unsigned iPhone app
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p Payload/Nazem.app
+
+          cat > Main.swift <<'SWIFT'
+          import SwiftUI
+          import WebKit
+
+          @main
+          struct NazemApp: App {
+              var body: some Scene {
+                  WindowGroup { MainScreen() }
+              }
+          }
+
+          final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
+              let web: WKWebView
+              @Published var canGoBack = false
+              @Published var error: String? = nil
+
+              override init() {
+                  let config = WKWebViewConfiguration()
+                  config.websiteDataStore = .default()
+
+                  if let url = Bundle.main.url(forResource: "nazem-ui", withExtension: "js"),
+                     let script = try? String(contentsOf: url, encoding: .utf8) {
+                      config.userContentController.addUserScript(
+                          WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
+                      )
+                  }
+
+                  web = WKWebView(frame: .zero, configuration: config)
+                  super.init()
+                  web.navigationDelegate = self
+                  web.uiDelegate = self
+                  web.allowsBackForwardNavigationGestures = true
+                  web.scrollView.contentInsetAdjustmentBehavior = .never
+                  web.load(URLRequest(url: URL(string: "https://nazem-plus.com/")!))
+              }
+
+              func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+                  canGoBack = webView.canGoBack
+                  error = nil
+              }
+
+              func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+                  error = nil
+              }
+
+              func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+                  if (error as NSError).code != NSURLErrorCancelled {
+                      self.error = error.localizedDescription
+                  }
+              }
+
+              func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+                  if (error as NSError).code != NSURLErrorCancelled {
+                      self.error = error.localizedDescription
+                  }
+              }
+
+              func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+                  if navigationAction.targetFrame == nil,
+                     let url = navigationAction.request.url,
+                     url.scheme == "https" {
+                      webView.load(navigationAction.request)
+                  }
+                  return nil
+              }
+          }
+
+          struct WebSurface: UIViewRepresentable {
+              let web: WKWebView
+
+              func makeUIView(context: Context) -> WKWebView {
+                  web
+              }
+
+              func updateUIView(_ uiView: WKWebView, context: Context) {}
+          }
+
+          struct MainScreen: View {
+              @StateObject private var browser = Browser()
+              @State private var confirmation = false
+
+              var body: some View {
+                  VStack(spacing: 0) {
+                      HStack {
+                          Button {
+                              browser.web.goBack()
+                          } label: {
+                              Image(systemName: "chevron.backward")
+                                  .frame(width: 44, height: 44)
+                          }
+                          .disabled(!browser.canGoBack)
+                          .accessibilityLabel("رجوع")
+
+                          Spacer()
+
+                          Text("ناظم بلس")
+                              .font(.headline)
+
+                          Spacer()
+
+                          Button {
+                              confirmation = true
+                          } label: {
+                              Image(systemName: "arrow.clockwise")
+                                  .frame(width: 44, height: 44)
+                          }
+                          .accessibilityLabel("تحديث")
+                      }
+                      .padding(.horizontal, 8)
+                      .background(.regularMaterial)
+
+                      if let error = browser.error {
+                          Text("تعذر تحميل الصفحة: \(error)")
+                              .font(.footnote)
+                              .padding(8)
+                              .frame(maxWidth: .infinity)
+                              .background(Color.orange.opacity(0.15))
+                      }
+
+                      WebSurface(web: browser.web)
+                          .frame(maxWidth: .infinity, maxHeight: .infinity)
+                  }
+                  .confirmationDialog("قد تفقد التغييرات غير المحفوظة", isPresented: $confirmation, titleVisibility: .visible) {
+                      Button("تحديث الصفحة", role: .destructive) {
+                          browser.web.reload()
+                      }
+                      Button("إلغاء", role: .cancel) {}
+                  }
+              }
+          }
+          SWIFT
+
+          cat > Payload/Nazem.app/Info.plist <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+              <key>CFBundleDevelopmentRegion</key>
+              <string>ar</string>
+              <key>CFBundleDisplayName</key>
+              <string>ناظم بلس</string>
+              <key>CFBundleExecutable</key>
+              <string>Nazem</string>
+              <key>CFBundleIdentifier</key>
+              <string>com.nazemviewer.local</string>
+              <key>CFBundleInfoDictionaryVersion</key>
+              <string>6.0</string>
+              <key>CFBundleName</key>
+              <string>Nazem</string>
+              <key>CFBundlePackageType</key>
+              <string>APPL</string>
+              <key>CFBundleShortVersionString</key>
+              <string>1.0</string>
+              <key>CFBundleVersion</key>
+              <string>1</string>
+              <key>LSRequiresIPhoneOS</key>
+              <true/>
+              <key>MinimumOSVersion</key>
+              <string>16.0</string>
+              <key>UIDeviceFamily</key>
+              <array>
+                  <integer>1</integer>
+                  <integer>2</integer>
+              </array>
+              <key>UILaunchScreen</key>
+              <dict/>
+              <key>UISupportedInterfaceOrientations</key>
+              <array>
+                  <string>UIInterfaceOrientationPortrait</string>
+              </array>
+          </dict>
+          </plist>
+          PLIST
+
+          cat > Payload/Nazem.app/nazem-ui.js <<'JS'
+          (() => {
+            if (location.origin !== 'https://nazem-plus.com' || window.top !== window.self) return;
+            if (document.getElementById('nazem-ui-v1')) return;
+
+            const style = document.createElement('style');
+            style.id = 'nazem-ui-v1';
+            style.textContent = `
+              .epf-page {
+                --np-radius: 18px;
+                box-sizing: border-box;
+                width: 100%;
+                max-width: 100%;
+                min-width: 0;
+                padding-inline: clamp(8px, 3vw, 20px) !important;
+                direction: rtl;
+              }
+              .epf-page *, .epf-page *::before,
+              .epf-page *::after {
+                box-sizing: border-box;
+              }
+              .epf-page :is(.epf-summary,.epf-student,.epf-item,.epf-day,.epf-controls,.epf-field,.epf-students,.epf-meta__item,.epf-other__field) {
+                min-width: 0;
+                max-width: 100%;
+              }
+              .epf-page :is(.epf-summary,.epf-student) {
+                border-radius: var(--np-radius) !important;
+                box-shadow: 0 5px 18px rgba(0,0,0,.065);
+              }
+              .epf-page :is(.epf-student__name,.epf-title,.epf-meta__value,.epf-day__range,.epf-day__actual,.epf-week-status) {
+                white-space: normal !important;
+                overflow-wrap: anywhere;
+                max-width: 100%;
+                text-overflow: clip;
+              }
+              .epf-page :is(.epf-student__id,.epf-item__head-info) {
+                min-width: 0;
+                flex: 1 1 auto;
+              }
+              .epf-page .epf-student__avatar,
+              .epf-page .epf-student__score {
+                flex-shrink: 0;
+              }
+              .epf-page .epf-field-label {
+                display: block;
+                margin-bottom: 5px;
+                line-height: 1.5;
+              }
+              .epf-page :is(.v-btn,.v-tab) {
+                letter-spacing: normal;
+                text-transform: none;
+              }
+              .epf-page .v-btn {
+                max-width: 100%;
+              }
+              .epf-page .v-btn__content {
+                min-width: 0;
+                white-space: normal;
+                line-height: 1.4;
+                text-align: center;
+              }
+              .epf-page :is(.v-input,.v-input__control,.v-input__slot) {
+                min-width: 0;
+                max-width: 100%;
+              }
+              .epf-page .v-text-field input {
+                font-size: 16px !important;
+              }
+              .epf-page .epf-toolbar {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 8px;
+              }
+              .epf-page .epf-day__range {
+                line-height: 1.75;
+              }
+
+              @media (max-width: 600px) {
+                .epf-page :is(.epf-summary,.epf-student,.epf-item,.epf-day) {
+                  padding-inline: 10px !important;
+                }
+                .epf-page .epf-summary__head {
+                  flex-wrap: wrap;
+                  gap: 8px;
+                }
+                .epf-page .epf-meta {
+                  display: grid !important;
+                  grid-template-columns: repeat(2,minmax(0,1fr));
+                  gap: 10px;
+                }
+                .epf-page .epf-student__head {
+                  display: flex;
+                  flex-wrap: wrap;
+                  gap: 8px;
+                  align-items: center;
+                }
+                .epf-page .epf-student__avatar {
+                  width: 44px !important;
+                  height: 44px !important;
+                  min-width: 44px !important;
+                }
+                .epf-page .epf-student__id {
+                  flex: 1 1 120px;
+                }
+                .epf-page .epf-att-group .v-input--radio-group__input > .col {
+                  display: grid !important;
+                  grid-template-columns: repeat(2,minmax(0,1fr));
+                  gap: 8px !important;
+                  width: 100%;
+                  max-width: 100%;
+                }
+                .epf-page .epf-att-group .epf-att {
+                  margin: 0 !important;
+                  padding: 7px 6px !important;
+                  min-height: 46px;
+                  min-width: 0;
+                  border-radius: 12px;
+                  border: 1px solid rgba(128,128,128,.28);
+                  display: flex;
+                  align-items: center;
+                }
+                .epf-page .epf-att .v-radio {
+                  margin: 0 !important;
+                  width: 100%;
+                  min-width: 0;
+                }
+                .epf-page .epf-att :is(.v-label,.epf-att__txt) {
+                  white-space: normal !important;
+                  font-size: 14px;
+                  line-height: 1.4;
+                }
+                .epf-page .epf-att .v-input--selection-controls__input {
+                  flex-shrink: 0;
+                  margin-inline-end: 4px !important;
+                }
+                .epf-page .epf-att:has(input:checked) {
+                  border-color: var(--v-primary-base,currentColor);
+                  background: rgba(128,128,128,.08);
+                }
+                .epf-page .epf-type-tabs .v-slide-group__wrapper {
+                  overflow: visible !important;
+                  contain: none !important;
+                }
+                .epf-page .epf-type-tabs :is(.v-slide-group__prev,.v-slide-group__next) {
+                  display: none !important;
+                }
+                .epf-page .epf-type-tabs .v-slide-group__content {
+                  display: grid !important;
+                  grid-template-columns: repeat(3,minmax(0,1fr));
+                  width: 100%;
+                  min-width: 0 !important;
+                  max-width: 100%;
+                  transform: none !important;
+                  gap: 5px;
+                }
+                .epf-page .epf-type-tabs .v-tabs-bar {
+                  height: auto !important;
+                }
+                .epf-page .epf-type-tabs .v-tabs-slider-wrapper {
+                  display: none !important;
+                }
+                .epf-page .epf-type-tabs .v-tab {
+                  min-width: 0 !important;
+                  max-width: 100% !important;
+                  min-height: 44px;
+                  padding: 6px 3px !important;
+                  white-space: normal;
+                  font-size: 13px;
+                  border: 1px solid rgba(128,128,128,.22);
+                  border-radius: 10px;
+                }
+                .epf-page .epf-type-tabs .v-tab--active {
+                  border-color: var(--v-primary-base,currentColor);
+                  background: rgba(128,128,128,.12);
+                }
+                .epf-page .epf-item__head {
+                  flex-wrap: wrap;
+                  gap: 8px;
+                }
+                .epf-page .epf-item__pills {
+                  display: flex;
+                  flex-wrap: wrap;
+                  gap: 5px;
+                }
+                .epf-page .epf-late__row {
+                  display: flex;
+                  flex-wrap: wrap;
+                  gap: 6px;
+                }
+                .epf-page :is(.epf-day__metrics,.epf-day__inputs,.epf-day__actions) .row {
+                  margin-inline: 0;
+                }
+                .epf-page .epf-day__radios .v-input--radio-group__input {
+                  flex-wrap: wrap;
+                  gap: 6px;
+                }
+                .epf-page .epf-day__actions .v-btn {
+                  min-height: 44px;
+                }
+              }
+              @media (max-width: 350px) {
+                .epf-page .epf-meta {
+                  grid-template-columns: minmax(0,1fr);
+                }
+                .epf-page .epf-student__score {
+                  flex-basis: 100%;
+                }
+              }
+            `;
+            (document.head || document.documentElement).appendChild(style);
+          })();
+          JS
+
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          xcrun --sdk iphoneos swiftc -parse-as-library -O -target arm64-apple-ios16.0 -sdk "$SDK" Main.swift -o Payload/Nazem.app/Nazem
+
+          plutil -lint Payload/Nazem.app/Info.plist
+          chmod +x Payload/Nazem.app/Nazem
+          zip -qry Nazem.ipa Payload
+          unzip -t Nazem.ipa
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nazem-IPA
+          path: Nazem.ipa
+          if-no-files-found: error
