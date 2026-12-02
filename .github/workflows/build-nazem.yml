@@ -1,418 +1,363 @@
-name: Build Nazem IPA
+name: Build Nazem IPA 2.1
 on:
   workflow_dispatch:
-
 permissions:
   contents: read
-
 jobs:
   build:
     runs-on: macos-15
     steps:
-      - name: Build unsigned iPhone app
+      - name: Select Xcode 26 if available
         shell: bash
         run: |
           set -euo pipefail
+          XCODE=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort | tail -1 || true)
+          if [ -n "$XCODE" ]; then sudo xcode-select -s "$XCODE/Contents/Developer"; fi
+          xcodebuild -version
+      - name: Build unsigned Nazem 2.1
+        shell: bash
+        run: |
+          set -euo pipefail
+
           mkdir -p Payload/Nazem.app
 
-          cat > Main.swift <<'SWIFT'
+          cat > Main.swift <<'NAZEM_SWIFT'
           import SwiftUI
           import WebKit
+          import UIKit
 
-          @main
-          struct NazemApp: App {
-              var body: some Scene {
-                  WindowGroup { MainScreen() }
-              }
+          struct Profile: Codable, Identifiable, Equatable {
+              var id = UUID()
+              var name: String
+              var group: String
           }
-
-          final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
+          struct Palette: Identifiable {
+              let id: String
+              let name: String
+              let hex: String
+              let surface: String
+              let ink: String
+              let dark: Bool
+              var color: Color { Color(uiColor: UIColor(rgb: hex)) }
+              static let all = [Palette(id:"original",name:"ÙØ§Ø¸Ù Ø§ÙØ£ØµÙÙ",hex:"002B49",surface:"F5F1EB",ink:"17354A",dark:false),Palette(id:"emerald",name:"Ø²ÙØ±Ø¯Ù",hex:"176B59",surface:"EEF5F0",ink:"153B30",dark:false),Palette(id:"navy",name:"Ø£Ø²Ø±Ù ÙÙÙÙ",hex:"344F8A",surface:"EDF1F8",ink:"22345A",dark:false),Palette(id:"sand",name:"Ø±ÙÙÙ",hex:"896345",surface:"F7F0E5",ink:"493524",dark:false),Palette(id:"violet",name:"Ø¨ÙÙØ³Ø¬Ù",hex:"69508D",surface:"F4EFF8",ink:"3F2B58",dark:false),Palette(id:"night",name:"Ø¯Ø§ÙÙ",hex:"74A9D0",surface:"151E29",ink:"E8EFF7",dark:true)]
+          }
+          extension UIColor {
+              convenience init(rgb: String) { let n = UInt32(rgb,radix:16) ?? 0; self.init(red: CGFloat((n >> 16)&255)/255,green:CGFloat((n >> 8)&255)/255,blue:CGFloat(n&255)/255,alpha:1) }
+          }
+          @MainActor final class Preferences: ObservableObject {
+              @Published var theme = UserDefaults.standard.string(forKey:"nz.theme") ?? "original" { didSet { UserDefaults.standard.set(theme,forKey:"nz.theme") } }
+              @Published var scale = UserDefaults.standard.object(forKey:"nz.scale") as? Double ?? 1 { didSet { UserDefaults.standard.set(scale,forKey:"nz.scale") } }
+              @Published var opacity = UserDefaults.standard.object(forKey:"nz.opacity") as? Double ?? 0.35 { didSet { UserDefaults.standard.set(opacity,forKey:"nz.opacity") } }
+              @Published var desktop = UserDefaults.standard.bool(forKey:"nz.desktop") { didSet { UserDefaults.standard.set(desktop,forKey:"nz.desktop") } }
+              @Published var keyboard = UserDefaults.standard.object(forKey:"nz.keyboard") as? Bool ?? true { didSet { UserDefaults.standard.set(keyboard,forKey:"nz.keyboard") } }
+              @Published var profiles: [Profile] = (try? JSONDecoder().decode([Profile].self,from:UserDefaults.standard.data(forKey:"nz.profiles") ?? Data())) ?? [] { didSet { UserDefaults.standard.set(try? JSONEncoder().encode(profiles),forKey:"nz.profiles") } }
+              var palette: Palette { Palette.all.first(where:{$0.id == theme}) ?? Palette.all[0] }
+              func reset() { theme="original"; scale=1; opacity=0.35; desktop=false; keyboard=true }
+          }
+          @MainActor final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
               let web: WKWebView
-              @Published var canGoBack = false
               @Published var error: String? = nil
-
-              override init() {
-                  let config = WKWebViewConfiguration()
-                  config.websiteDataStore = .default()
-
-                  if let url = Bundle.main.url(forResource: "nazem-ui", withExtension: "js"),
-                     let script = try? String(contentsOf: url, encoding: .utf8) {
-                      config.userContentController.addUserScript(
-                          WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
-                      )
+              @Published var back = false
+              @Published var busy = false
+              private var restore: String?
+              private var settings = "{}"
+              init(profile: Profile) {
+                  let c = WKWebViewConfiguration()
+                  c.websiteDataStore = WKWebsiteDataStore(forIdentifier:profile.id)
+                  c.ignoresViewportScaleLimits = false
+                  if let u=Bundle.main.url(forResource:"nazem-ui",withExtension:"js"),let js=try? String(contentsOf:u,encoding:.utf8) {
+                      c.userContentController.addUserScript(WKUserScript(source:js,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
                   }
-
-                  web = WKWebView(frame: .zero, configuration: config)
+                  web=WKWebView(frame:.zero,configuration:c)
                   super.init()
-                  web.navigationDelegate = self
-                  web.uiDelegate = self
-                  web.allowsBackForwardNavigationGestures = true
+                  web.navigationDelegate=self; web.uiDelegate=self
+                  web.allowsBackForwardNavigationGestures=true
                   web.scrollView.contentInsetAdjustmentBehavior = .never
-                  web.load(URLRequest(url: URL(string: "https://nazem-plus.com/")!))
+                  web.scrollView.pinchGestureRecognizer?.isEnabled=false
+                  web.scrollView.bouncesZoom = false
+                  web.scrollView.keyboardDismissMode = .interactive
+                  // Start with the normal login route. Existing sessions are handled by the original site.
+                  web.load(URLRequest(url:URL(string:"https://nazem-plus.com/login")!))
               }
-
-              func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-                  canGoBack = webView.canGoBack
-                  error = nil
+              func apply(_ p: Preferences) {
+                  let a=p.palette
+                  let d:[String:Any]=["theme":a.id,"primary":"#"+a.hex,"surface":"#"+a.surface,"ink":"#"+a.ink,"dark":a.dark,"opacity":p.opacity,"desktop":p.desktop,"keyboard":p.keyboard]
+                  if let data=try? JSONSerialization.data(withJSONObject:d),let json=String(data:data,encoding:.utf8) { settings=json }
+                  web.scrollView.pinchGestureRecognizer?.isEnabled = false
+                  web.pageZoom=CGFloat(min(1.2,max(0.5,p.scale)))
+                  web.evaluateJavaScript("window.__nazemUI && window.__nazemUI.apply(\(settings))",completionHandler:nil)
               }
-
-              func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-                  error = nil
-              }
-
-              func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-                  if (error as NSError).code != NSURLErrorCancelled {
-                      self.error = error.localizedDescription
+              func reload() {
+                  web.evaluateJavaScript("window.__nazemUI ? JSON.stringify(window.__nazemUI.position()) : null") { [weak self] result,_ in
+                      guard let self else { return }; self.restore=result as? String; self.web.reload()
                   }
               }
-
-              func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-                  if (error as NSError).code != NSURLErrorCancelled {
-                      self.error = error.localizedDescription
-                  }
+              func webView(_ webView:WKWebView,didStartProvisionalNavigation navigation:WKNavigation!) { busy=true; error=nil }
+              func webView(_ webView:WKWebView,didFinish navigation:WKNavigation!) {
+                  busy=false; back=webView.canGoBack; error=nil
+                  webView.scrollView.pinchGestureRecognizer?.isEnabled = false
+                  web.evaluateJavaScript("window.__nazemUI && window.__nazemUI.apply(\(settings))",completionHandler:nil)
+                  if let pos=restore { restore=nil; web.evaluateJavaScript("window.__nazemUI && window.__nazemUI.restore(\(pos))",completionHandler:nil) }
               }
-
-              func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-                  if navigationAction.targetFrame == nil,
-                     let url = navigationAction.request.url,
-                     url.scheme == "https" {
-                      webView.load(navigationAction.request)
-                  }
-                  return nil
+              func fail(_ e:Error) { busy=false; if (e as NSError).code != NSURLErrorCancelled { error=e.localizedDescription } }
+              func webView(_ webView:WKWebView,didFail navigation:WKNavigation!,withError error:Error) { fail(error) }
+              func webView(_ webView:WKWebView,didFailProvisionalNavigation navigation:WKNavigation!,withError error:Error) { fail(error) }
+              func webView(_ webView:WKWebView,createWebViewWith configuration:WKWebViewConfiguration,for navigationAction:WKNavigationAction,windowFeatures:WKWindowFeatures)->WKWebView? {
+                  if navigationAction.targetFrame == nil, navigationAction.request.url?.scheme == "https" { webView.load(navigationAction.request) }; return nil
+              }
+              func webView(_ webView:WKWebView,runJavaScriptAlertPanelWithMessage message:String,initiatedByFrame frame:WKFrameInfo,completionHandler:@escaping ()->Void) {
+                  guard let vc=webView.window?.rootViewController else { completionHandler(); return }; var top=vc; while let next=top.presentedViewController {top=next}; let alert=UIAlertController(title:"ÙØ§Ø¸Ù",message:message,preferredStyle:.alert); alert.addAction(UIAlertAction(title:"ÙÙØ§ÙÙ",style:.default){_ in completionHandler()}); top.present(alert,animated:true)
+              }
+              func webView(_ webView:WKWebView,runJavaScriptConfirmPanelWithMessage message:String,initiatedByFrame frame:WKFrameInfo,completionHandler:@escaping (Bool)->Void) {
+                  guard let vc=webView.window?.rootViewController else { completionHandler(false); return }; var top=vc; while let next=top.presentedViewController {top=next}; let alert=UIAlertController(title:"ÙØ§Ø¸Ù",message:message,preferredStyle:.alert); alert.addAction(UIAlertAction(title:"Ø¥ÙØºØ§Ø¡",style:.cancel){_ in completionHandler(false)}); alert.addAction(UIAlertAction(title:"ÙÙØ§ÙÙ",style:.default){_ in completionHandler(true)}); top.present(alert,animated:true)
               }
           }
-
           struct WebSurface: UIViewRepresentable {
               let web: WKWebView
-
-              func makeUIView(context: Context) -> WKWebView {
-                  web
-              }
-
-              func updateUIView(_ uiView: WKWebView, context: Context) {}
+              func makeUIView(context:Context)->WKWebView { web }
+              func updateUIView(_ v:WKWebView,context:Context) {}
           }
-
-          struct MainScreen: View {
-              @StateObject private var browser = Browser()
-              @State private var confirmation = false
-
-              var body: some View {
-                  VStack(spacing: 0) {
-                      HStack {
-                          Button {
-                              browser.web.goBack()
-                          } label: {
-                              Image(systemName: "chevron.backward")
-                                  .frame(width: 44, height: 44)
-                          }
-                          .disabled(!browser.canGoBack)
-                          .accessibilityLabel("رجوع")
-
-                          Spacer()
-
-                          Text("ناظم بلس")
-                              .font(.headline)
-
-                          Spacer()
-
-                          Button {
-                              confirmation = true
-                          } label: {
-                              Image(systemName: "arrow.clockwise")
-                                  .frame(width: 44, height: 44)
-                          }
-                          .accessibilityLabel("تحديث")
-                      }
-                      .padding(.horizontal, 8)
-                      .background(.regularMaterial)
-
-                      if let error = browser.error {
-                          Text("تعذر تحميل الصفحة: \(error)")
-                              .font(.footnote)
-                              .padding(8)
-                              .frame(maxWidth: .infinity)
-                              .background(Color.orange.opacity(0.15))
-                      }
-
-                      WebSurface(web: browser.web)
-                          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          struct Glass: ViewModifier {
+              var opacity:Double
+              var color:Color
+              func body(content:Content)->some View {
+                  #if compiler(>=6.2)
+                  if #available(iOS 26.0, *) {
+                      content.glassEffect(.regular.tint(color.opacity(opacity * 0.42)), in: RoundedRectangle(cornerRadius:24))
+                  } else {
+                      fallback(content)
                   }
-                  .confirmationDialog("قد تفقد التغييرات غير المحفوظة", isPresented: $confirmation, titleVisibility: .visible) {
-                      Button("تحديث الصفحة", role: .destructive) {
-                          browser.web.reload()
-                      }
-                      Button("إلغاء", role: .cancel) {}
-                  }
+                  #else
+                  fallback(content)
+                  #endif
+              }
+              private func fallback(_ content:Content)->some View {
+                  content.background(.ultraThinMaterial,in:RoundedRectangle(cornerRadius:24)).background(color.opacity(opacity*0.45),in:RoundedRectangle(cornerRadius:24)).overlay(RoundedRectangle(cornerRadius:24).strokeBorder(.white.opacity(0.20),lineWidth:1))
               }
           }
-          SWIFT
+          @main struct NazemApp:App {
+              @StateObject private var p=Preferences()
+              var body:some Scene { WindowGroup { MainScreen().environmentObject(p).tint(p.palette.color).preferredColorScheme(p.palette.dark ? .dark : .light) } }
+          }
+          struct MainScreen:View {
+              @EnvironmentObject var p:Preferences
+              @State private var profile:Profile?
+              @State private var browser:Browser?
+              @State private var choose=true
+              @State private var showSettings=false
+              @State private var confirm=""
+              var body:some View {
+                  ZStack {
+                      Color(uiColor:UIColor(rgb:p.palette.surface)).ignoresSafeArea()
+                      if let b=browser, let selected=profile {
+                          BrowserScreen(browser:b,profile:selected,choose:{confirm="accounts"},settings:{showSettings=true},reload:{confirm="reload"})
+                      }
+                      if choose { AccountScreen(current:profile,open:open,settings:{showSettings=true},close:browser == nil ? nil : {withAnimation(.spring(response:0.35,dampingFraction:0.85)){choose=false}}).transition(.move(edge:.bottom).combined(with:.opacity)) }
+                  }.sheet(isPresented:$showSettings){ SettingsScreen().environmentObject(p).presentationDragIndicator(.visible) }
+                  .onChange(of:p.theme){_ in apply()}.onChange(of:p.scale){_ in apply()}.onChange(of:p.opacity){_ in apply()}.onChange(of:p.desktop){_ in apply()}.onChange(of:p.keyboard){_ in apply()}
+                  .confirmationDialog("ØªØ£ÙØ¯ ÙÙ Ø­ÙØ¸ ØªØ¹Ø¯ÙÙØ§ØªÙ Ø£ÙÙØ§Ù",isPresented:Binding(get:{!confirm.isEmpty},set:{if !$0 {confirm=""}}),titleVisibility:.visible) {
+                      if confirm == "reload" { Button("ØªØ­Ø¯ÙØ« Ø§ÙØµÙØ­Ø©"){browser?.reload();confirm=""} }
+                      if confirm == "accounts" { Button("Ø§Ø®ØªÙØ§Ø± Ø­Ø³Ø§Ø¨"){withAnimation(.spring(response:0.35,dampingFraction:0.85)){choose=true};confirm=""} }
+                      Button("Ø¥ÙØºØ§Ø¡",role:.cancel){confirm=""}
+                  } message:{ Text("ÙØ¯ ÙÙÙØ¯ Ø§ÙÙÙÙØ¹ ØªØºÙÙØ±Ø§Øª ÙÙ ØªØ­ÙØ¸ÙØ§ Ø¨Ø¹Ø¯.") }
+              }
+              func apply(){browser?.apply(p)}
+              func open(_ a:Profile){ if profile?.id != a.id || browser == nil {browser=Browser(profile:a);profile=a;apply()};withAnimation(.spring(response:0.35,dampingFraction:0.85)){choose=false} }
+          }
+          struct BrowserScreen:View {
+              @EnvironmentObject var p:Preferences
+              @ObservedObject var browser:Browser
+              let profile:Profile
+              let choose:()->Void
+              let settings:()->Void
+              let reload:()->Void
+              var body:some View {
+                  VStack(spacing:0){
+                      HStack(spacing:3){
+                          Button(action:settings){Image(systemName:"gearshape").frame(width:42,height:48)}.accessibilityLabel("Ø§ÙØ¥Ø¹Ø¯Ø§Ø¯Ø§Øª")
+                          Button(action:reload){Image(systemName:"arrow.clockwise").frame(width:42,height:48)}.accessibilityLabel("ØªØ­Ø¯ÙØ«")
+                          Spacer(minLength:0)
+                          Button(action:choose){VStack(spacing:2){Text(profile.name).font(.subheadline.bold()).lineLimit(2);Text(profile.group.isEmpty ? "Ø§ÙØ­Ø³Ø§Ø¨Ø§Øª â¾" : profile.group+" â¾").font(.caption2).foregroundStyle(.secondary).lineLimit(1)}.frame(maxWidth:.infinity)}
+                          Spacer(minLength:0)
+                          Button{browser.web.goBack()}label:{Image(systemName:"chevron.right").frame(width:42,height:48)}.accessibilityLabel("Ø±Ø¬ÙØ¹")
+                      }.padding(.horizontal,5).modifier(Glass(opacity:p.opacity,color:p.palette.color)).padding(.horizontal,8).padding(.vertical,5)
+                      if browser.busy {ProgressView().progressViewStyle(.linear)}
+                      if let error=browser.error {Text(error).font(.caption).padding(8);Button("Ø¥Ø¹Ø§Ø¯Ø© Ø§ÙÙØ­Ø§ÙÙØ©",action:reload)}
+                      WebSurface(web:browser.web).frame(maxWidth:.infinity,maxHeight:.infinity)
+                  }
+              }
+          }
+          struct AccountScreen:View {
+              @EnvironmentObject var p:Preferences
+              let current:Profile?
+              let open:(Profile)->Void
+              let settings:()->Void
+              let close:(()->Void)?
+              @State private var selected:UUID?
+              @State private var add=false
+              @State private var name=""
+              @State private var group=""
+              @State private var rowFrames:[UUID:CGRect]=[:]
+              @State private var dragging=false
+              var body:some View {
+                  ZStack {
+                      LinearGradient(colors:[Color(uiColor:UIColor(rgb:p.palette.surface)),p.palette.color.opacity(0.18)],startPoint:.topLeading,endPoint:.bottomTrailing).ignoresSafeArea()
+                      VStack(alignment:.leading,spacing:18){
+                          HStack{Button(action:settings){Image(systemName:"gearshape").font(.title2).frame(width:44,height:44).modifier(Glass(opacity:p.opacity,color:p.palette.color))};Spacer();if let close {Button(action:close){Image(systemName:"xmark").frame(width:44,height:44)}}}
+                          Text("ÙØ§Ø¸Ù Ø¨ÙØ³").font(.largeTitle.bold());Text("Ø§Ø®ØªØ± Ø­Ø³Ø§Ø¨ Ø§ÙÙØ¹ÙÙ").font(.title3.weight(.medium));Text("Ø§Ø¶ØºØ· ÙØ±Ø© ÙÙØªØ­Ø¯ÙØ¯Ø ÙÙØ±Ø© Ø£Ø®Ø±Ù ÙÙØ¯Ø®ÙÙ. ÙÙÙ Ø­Ø³Ø§Ø¨ Ø¬ÙØ³Ø© ÙØ³ØªÙÙØ©.").font(.subheadline).foregroundStyle(.secondary)
+                          ScrollView {
+                              VStack(spacing:8){
+                                  ForEach(p.profiles){a in
+                                      HStack(spacing:12){Image(systemName:"person.crop.circle.fill").font(.system(size:34)).foregroundStyle(p.palette.color);VStack(alignment:.leading){Text(a.name).font(.headline).fixedSize(horizontal:false,vertical:true);if !a.group.isEmpty{Text(a.group).font(.caption).foregroundStyle(.secondary)}};Spacer();Image(systemName:selected == a.id ? "checkmark.circle.fill":"circle").foregroundStyle(p.palette.color)}
+                                      .padding(13).background{if selected == a.id {RoundedRectangle(cornerRadius:22).fill(p.palette.color.opacity(0.15)).overlay(RoundedRectangle(cornerRadius:22).stroke(p.palette.color.opacity(0.55),lineWidth:1.5))}}
+                                      .modifier(Glass(opacity:p.opacity,color:p.palette.color)).contentShape(Rectangle())
+                                      .background(GeometryReader{g in Color.clear.preference(key:RowPositions.self,value:[a.id:g.frame(in:.named("accounts"))])})
+                                      .onTapGesture{if dragging{return};if selected == a.id{open(a)}else{withAnimation(.spring(response:0.28,dampingFraction:0.78)){selected=a.id}}}
+                                  }
+                              }.padding(3).coordinateSpace(name:"accounts").onPreferenceChange(RowPositions.self){rowFrames=$0}
+                              .simultaneousGesture(LongPressGesture(minimumDuration:0.3,maximumDistance:12).sequenced(before:DragGesture(minimumDistance:0,coordinateSpace:.named("accounts"))).onChanged{v in if case .second(true,let d?)=v {dragging=true;if let id=rowFrames.first(where:{$0.value.contains(d.location)})?.key{withAnimation(.spring(response:0.24,dampingFraction:0.78)){selected=id}}}}.onEnded{_ in dragging=false})
+                          }
+                          Button{add=true}label:{Label("Ø¥Ø¶Ø§ÙØ© ÙØ¹ÙÙ",systemImage:"plus.circle.fill").font(.headline).frame(maxWidth:.infinity).padding(15)}.buttonStyle(.borderedProminent).clipShape(RoundedRectangle(cornerRadius:20))
+                          Text("ØªØ³Ø¬ÙÙ Ø§ÙØ¯Ø®ÙÙ ÙÙ ØµÙØ­Ø© ÙØ§Ø¸Ù Ø§ÙØ±Ø³ÙÙØ©. ÙØ§ ÙØ®Ø²ÙÙ Ø§ÙØªØ·Ø¨ÙÙ ÙÙÙØ§Øª Ø§ÙÙØ±ÙØ± Ø¨ÙÙØ³Ù.").font(.caption).foregroundStyle(.secondary)
+                      }.padding(20).environment(\.layoutDirection,.rightToLeft)
+                  }.onAppear{selected=current?.id}.sheet(isPresented:$add){NavigationStack{Form{TextField("Ø§Ø³Ù Ø§ÙÙØ¹ÙÙ Ø§ÙÙØ§ÙÙ",text:$name);TextField("Ø§ÙØ­ÙÙØ© Ø£Ù Ø§ÙÙØ¬ÙÙØ¹Ø© (Ø§Ø®ØªÙØ§Ø±Ù)",text:$group);Button("Ø¥Ø¶Ø§ÙØ© ÙØ§ÙØ¯Ø®ÙÙ"){let a=Profile(name:name.trimmingCharacters(in:.whitespacesAndNewlines),group:group);p.profiles.append(a);name="";group="";add=false;open(a)}.disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}.navigationTitle("Ø¥Ø¶Ø§ÙØ© Ø­Ø³Ø§Ø¨").toolbar{ToolbarItem(placement:.cancellationAction){Button("Ø¥ÙØºØ§Ø¡"){add=false}}}}.environment(\.layoutDirection,.rightToLeft)}
+              }
+          }
+          struct RowPositions:PreferenceKey { static var defaultValue:[UUID:CGRect]=[:];static func reduce(value:inout [UUID:CGRect],nextValue:()->[UUID:CGRect]){value.merge(nextValue(),uniquingKeysWith:{_,new in new})} }
+          struct SettingsScreen:View {
+              @EnvironmentObject var p:Preferences
+              @Environment(\.dismiss) var dismiss
+              var body:some View {
+                  NavigationStack{Form{
+                      Section("Ø§ÙÙØ¸ÙØ±"){ForEach(Palette.all){a in Button{withAnimation(.easeInOut(duration:0.2)){p.theme=a.id}}label:{HStack{Circle().fill(a.color).frame(width:28,height:28);Text(a.name).foregroundStyle(.primary);Spacer();if p.theme == a.id{Image(systemName:"checkmark.circle.fill")}}}}}
+                      Section("Ø­Ø¬Ù Ø§ÙØ¹Ø±Ø¶"){Label("ÙÙÙ Ø§ÙØªÙØ¨ÙØ± Ø¨Ø§ÙØ¥ØµØ¨Ø¹",systemImage:"lock.fill");Text("Ø§ÙØªÙØ¨ÙØ± Ø§ÙÙØ¯ÙÙ ÙÙ Ø§ÙØ´Ø±ÙØ· ÙÙØ·Ø ØªØ­Ø¯ÙØ¯ Ø§ÙÙØµ ÙÙØ³Ø®Ù ÙØ¨ÙÙØ§Ù ÙØªØ§Ø­ÙÙ.").font(.caption).foregroundStyle(.secondary);HStack{Text("Ø§ÙØ­Ø¬Ù");Spacer();Text("\(Int(p.scale*100))Ùª").monospacedDigit()};Slider(value:$p.scale,in:0.5...1.2,step:0.05);Button("Ø§Ø³ØªØ¹Ø§Ø¯Ø© Ø§ÙØ­Ø¬Ù 100Ùª"){p.scale=1};Toggle("Ø§ÙÙØ¶Ø¹ Ø§ÙÙÙØªØ¨Ù",isOn:$p.desktop)}
+                      Section("Ø§ÙØªÙÙÙ Ø§ÙØ²Ø¬Ø§Ø¬Ù"){HStack{Text("ÙØ«Ø§ÙØ© Ø§ÙÙÙÙ Ø§ÙØ²Ø¬Ø§Ø¬Ù");Spacer();Text("\(Int(p.opacity*100))Ùª")};Slider(value:$p.opacity,in:0...1);Label("ÙØ¹Ø§ÙÙØ©",systemImage:"sparkle").frame(maxWidth:.infinity).padding(12).modifier(Glass(opacity:p.opacity,color:p.palette.color))}
+                      Section("Ø§ÙØ¥Ø¯Ø®Ø§Ù"){Toggle("ÙØªØ­ Ø§ÙÙÙØ§Ø¦Ù Ø¯ÙÙ ÙÙØ­Ø© ÙÙØ§ØªÙØ­",isOn:$p.keyboard);Text("ÙÙÙÙ Ø§Ø³ØªØ®Ø¯Ø§Ù Ø²Ø± Ø§ÙØ¨Ø­Ø« Ø¯Ø§Ø®Ù Ø§ÙÙØ§Ø¦ÙØ© Ø¹ÙØ¯ Ø§ÙØ­Ø§Ø¬Ø©.").font(.caption).foregroundStyle(.secondary)}
+                      Section{Button("Ø§Ø³ØªØ¹Ø§Ø¯Ø© Ø§ÙØ¥Ø¹Ø¯Ø§Ø¯Ø§Øª Ø§ÙØ§ÙØªØ±Ø§Ø¶ÙØ©",role:.destructive){p.reset()}};Section{Text("ÙØ§Ø¸Ù â Ø¥ØµØ¯Ø§Ø± 2.1 â¢ Ø§ÙØ­ÙØ¸ ÙØªØ³Ø¬ÙÙ Ø§ÙØ¯Ø®ÙÙ ØªØ§Ø¨Ø¹Ø§Ù ÙÙÙÙÙØ¹ Ø§ÙØ£ØµÙÙ.").font(.caption).foregroundStyle(.secondary)}
+                  }.navigationTitle("Ø§ÙØ¥Ø¹Ø¯Ø§Ø¯Ø§Øª").toolbar{ToolbarItem(placement:.confirmationAction){Button("ØªÙ"){dismiss()}}}}.environment(\.layoutDirection,.rightToLeft)
+              }
+          }
+          NAZEM_SWIFT
 
-          cat > Payload/Nazem.app/Info.plist <<'PLIST'
+          cat > Payload/Nazem.app/Info.plist <<'NAZEM_PLIST'
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0">
           <dict>
-              <key>CFBundleDevelopmentRegion</key>
-              <string>ar</string>
-              <key>CFBundleDisplayName</key>
-              <string>ناظم بلس</string>
-              <key>CFBundleExecutable</key>
-              <string>Nazem</string>
-              <key>CFBundleIdentifier</key>
-              <string>com.nazemviewer.local</string>
-              <key>CFBundleInfoDictionaryVersion</key>
-              <string>6.0</string>
-              <key>CFBundleName</key>
-              <string>Nazem</string>
-              <key>CFBundlePackageType</key>
-              <string>APPL</string>
-              <key>CFBundleShortVersionString</key>
-              <string>1.0</string>
-              <key>CFBundleVersion</key>
-              <string>1</string>
-              <key>LSRequiresIPhoneOS</key>
-              <true/>
-              <key>MinimumOSVersion</key>
-              <string>16.0</string>
-              <key>UIDeviceFamily</key>
-              <array>
-                  <integer>1</integer>
-                  <integer>2</integer>
-              </array>
-              <key>UILaunchScreen</key>
-              <dict/>
-              <key>UISupportedInterfaceOrientations</key>
-              <array>
-                  <string>UIInterfaceOrientationPortrait</string>
-              </array>
+          	<key>CFBundleDevelopmentRegion</key>
+          	<string>ar</string>
+          	<key>CFBundleDisplayName</key>
+          	<string>ÙØ§Ø¸Ù Ø¨ÙØ³</string>
+          	<key>CFBundleExecutable</key>
+          	<string>Nazem</string>
+          	<key>CFBundleIdentifier</key>
+          	<string>com.nazemviewer.local</string>
+          	<key>CFBundleInfoDictionaryVersion</key>
+          	<string>6.0</string>
+          	<key>CFBundleName</key>
+          	<string>Nazem</string>
+          	<key>CFBundlePackageType</key>
+          	<string>APPL</string>
+          	<key>CFBundleShortVersionString</key>
+          	<string>2.1</string>
+          	<key>CFBundleVersion</key>
+          	<string>3</string>
+          	<key>LSRequiresIPhoneOS</key>
+          	<true/>
+          	<key>MinimumOSVersion</key>
+          	<string>17.0</string>
+          	<key>UIDeviceFamily</key>
+          	<array>
+          		<integer>1</integer>
+          		<integer>2</integer>
+          	</array>
+          	<key>UILaunchScreen</key>
+          	<dict/>
+          	<key>UISupportedInterfaceOrientations</key>
+          	<array>
+          		<string>UIInterfaceOrientationPortrait</string>
+          	</array>
+          	<key>UISupportedInterfaceOrientations~ipad</key>
+          	<array>
+          		<string>UIInterfaceOrientationPortrait</string>
+          		<string>UIInterfaceOrientationLandscapeLeft</string>
+          		<string>UIInterfaceOrientationLandscapeRight</string>
+          	</array>
           </dict>
           </plist>
-          PLIST
+          NAZEM_PLIST
 
-          cat > Payload/Nazem.app/nazem-ui.js <<'JS'
+          cat > Payload/Nazem.app/nazem-ui.js <<'NAZEM_JS'
           (() => {
-            if (location.origin !== 'https://nazem-plus.com' || window.top !== window.self) return;
-            if (document.getElementById('nazem-ui-v1')) return;
-
-            const style = document.createElement('style');
-            style.id = 'nazem-ui-v1';
-            style.textContent = `
-              .epf-page {
-                --np-radius: 18px;
-                box-sizing: border-box;
-                width: 100%;
-                max-width: 100%;
-                min-width: 0;
-                padding-inline: clamp(8px, 3vw, 20px) !important;
-                direction: rtl;
-              }
-              .epf-page *, .epf-page *::before,
-              .epf-page *::after {
-                box-sizing: border-box;
-              }
-              .epf-page :is(.epf-summary,.epf-student,.epf-item,.epf-day,.epf-controls,.epf-field,.epf-students,.epf-meta__item,.epf-other__field) {
-                min-width: 0;
-                max-width: 100%;
-              }
-              .epf-page :is(.epf-summary,.epf-student) {
-                border-radius: var(--np-radius) !important;
-                box-shadow: 0 5px 18px rgba(0,0,0,.065);
-              }
-              .epf-page :is(.epf-student__name,.epf-title,.epf-meta__value,.epf-day__range,.epf-day__actual,.epf-week-status) {
-                white-space: normal !important;
-                overflow-wrap: anywhere;
-                max-width: 100%;
-                text-overflow: clip;
-              }
-              .epf-page :is(.epf-student__id,.epf-item__head-info) {
-                min-width: 0;
-                flex: 1 1 auto;
-              }
-              .epf-page .epf-student__avatar,
-              .epf-page .epf-student__score {
-                flex-shrink: 0;
-              }
-              .epf-page .epf-field-label {
-                display: block;
-                margin-bottom: 5px;
-                line-height: 1.5;
-              }
-              .epf-page :is(.v-btn,.v-tab) {
-                letter-spacing: normal;
-                text-transform: none;
-              }
-              .epf-page .v-btn {
-                max-width: 100%;
-              }
-              .epf-page .v-btn__content {
-                min-width: 0;
-                white-space: normal;
-                line-height: 1.4;
-                text-align: center;
-              }
-              .epf-page :is(.v-input,.v-input__control,.v-input__slot) {
-                min-width: 0;
-                max-width: 100%;
-              }
-              .epf-page .v-text-field input {
-                font-size: 16px !important;
-              }
-              .epf-page .epf-toolbar {
-                display: flex;
-                flex-wrap: wrap;
-                gap: 8px;
-              }
-              .epf-page .epf-day__range {
-                line-height: 1.75;
-              }
-
-              @media (max-width: 600px) {
-                .epf-page :is(.epf-summary,.epf-student,.epf-item,.epf-day) {
-                  padding-inline: 10px !important;
-                }
-                .epf-page .epf-summary__head {
-                  flex-wrap: wrap;
-                  gap: 8px;
-                }
-                .epf-page .epf-meta {
-                  display: grid !important;
-                  grid-template-columns: repeat(2,minmax(0,1fr));
-                  gap: 10px;
-                }
-                .epf-page .epf-student__head {
-                  display: flex;
-                  flex-wrap: wrap;
-                  gap: 8px;
-                  align-items: center;
-                }
-                .epf-page .epf-student__avatar {
-                  width: 44px !important;
-                  height: 44px !important;
-                  min-width: 44px !important;
-                }
-                .epf-page .epf-student__id {
-                  flex: 1 1 120px;
-                }
-                .epf-page .epf-att-group .v-input--radio-group__input > .col {
-                  display: grid !important;
-                  grid-template-columns: repeat(2,minmax(0,1fr));
-                  gap: 8px !important;
-                  width: 100%;
-                  max-width: 100%;
-                }
-                .epf-page .epf-att-group .epf-att {
-                  margin: 0 !important;
-                  padding: 7px 6px !important;
-                  min-height: 46px;
-                  min-width: 0;
-                  border-radius: 12px;
-                  border: 1px solid rgba(128,128,128,.28);
-                  display: flex;
-                  align-items: center;
-                }
-                .epf-page .epf-att .v-radio {
-                  margin: 0 !important;
-                  width: 100%;
-                  min-width: 0;
-                }
-                .epf-page .epf-att :is(.v-label,.epf-att__txt) {
-                  white-space: normal !important;
-                  font-size: 14px;
-                  line-height: 1.4;
-                }
-                .epf-page .epf-att .v-input--selection-controls__input {
-                  flex-shrink: 0;
-                  margin-inline-end: 4px !important;
-                }
-                .epf-page .epf-att:has(input:checked) {
-                  border-color: var(--v-primary-base,currentColor);
-                  background: rgba(128,128,128,.08);
-                }
-                .epf-page .epf-type-tabs .v-slide-group__wrapper {
-                  overflow: visible !important;
-                  contain: none !important;
-                }
-                .epf-page .epf-type-tabs :is(.v-slide-group__prev,.v-slide-group__next) {
-                  display: none !important;
-                }
-                .epf-page .epf-type-tabs .v-slide-group__content {
-                  display: grid !important;
-                  grid-template-columns: repeat(3,minmax(0,1fr));
-                  width: 100%;
-                  min-width: 0 !important;
-                  max-width: 100%;
-                  transform: none !important;
-                  gap: 5px;
-                }
-                .epf-page .epf-type-tabs .v-tabs-bar {
-                  height: auto !important;
-                }
-                .epf-page .epf-type-tabs .v-tabs-slider-wrapper {
-                  display: none !important;
-                }
-                .epf-page .epf-type-tabs .v-tab {
-                  min-width: 0 !important;
-                  max-width: 100% !important;
-                  min-height: 44px;
-                  padding: 6px 3px !important;
-                  white-space: normal;
-                  font-size: 13px;
-                  border: 1px solid rgba(128,128,128,.22);
-                  border-radius: 10px;
-                }
-                .epf-page .epf-type-tabs .v-tab--active {
-                  border-color: var(--v-primary-base,currentColor);
-                  background: rgba(128,128,128,.12);
-                }
-                .epf-page .epf-item__head {
-                  flex-wrap: wrap;
-                  gap: 8px;
-                }
-                .epf-page .epf-item__pills {
-                  display: flex;
-                  flex-wrap: wrap;
-                  gap: 5px;
-                }
-                .epf-page .epf-late__row {
-                  display: flex;
-                  flex-wrap: wrap;
-                  gap: 6px;
-                }
-                .epf-page :is(.epf-day__metrics,.epf-day__inputs,.epf-day__actions) .row {
-                  margin-inline: 0;
-                }
-                .epf-page .epf-day__radios .v-input--radio-group__input {
-                  flex-wrap: wrap;
-                  gap: 6px;
-                }
-                .epf-page .epf-day__actions .v-btn {
-                  min-height: 44px;
-                }
-              }
-              @media (max-width: 350px) {
-                .epf-page .epf-meta {
-                  grid-template-columns: minmax(0,1fr);
-                }
-                .epf-page .epf-student__score {
-                  flex-basis: 100%;
-                }
-              }
+            'use strict';
+            if(location.origin !== 'https://nazem-plus.com' || window.top !== window.self || window.__nazemUI) return;
+            const root=document.documentElement;
+            const style=document.createElement('style'); style.id='nazem-ui-v2';
+            style.textContent = "/* Nazem Plus â UI layer only. No business logic or network operations. */\n.epf-page {\n  --np-radius: 18px;\n  box-sizing: border-box;\n  width: 100%; max-width: 100%; min-width: 0;\n  padding-inline: clamp(8px, 3vw, 20px) !important;\n  direction: rtl;\n}\n.epf-page *, .epf-page *::before, .epf-page *::after { box-sizing: border-box; }\n.epf-page :is(.epf-summary,.epf-student,.epf-item,.epf-day,.epf-controls,.epf-field,.epf-students,.epf-meta__item,.epf-other__field) { min-width: 0; max-width: 100%; }\n.epf-page :is(.epf-summary,.epf-student) { border-radius: var(--np-radius) !important; box-shadow: 0 5px 18px rgba(0,0,0,.065); }\n.epf-page :is(.epf-student__name,.epf-title,.epf-meta__value,.epf-day__range,.epf-day__actual,.epf-week-status) { white-space: normal !important; overflow-wrap: anywhere; max-width: 100%; text-overflow: clip; }\n.epf-page :is(.epf-student__id,.epf-item__head-info) { min-width: 0; flex: 1 1 auto; }\n.epf-page .epf-student__avatar { flex-shrink: 0; }\n.epf-page .epf-student__score { flex-shrink: 0; }\n.epf-page .epf-field-label { display: block; margin-bottom: 5px; line-height: 1.5; }\n.epf-page :is(.v-btn,.v-tab) { letter-spacing: normal; text-transform: none; }\n.epf-page .v-btn { max-width: 100%; }\n.epf-page .v-btn__content { min-width: 0; white-space: normal; line-height: 1.4; text-align: center; }\n.epf-page .v-input, .epf-page .v-input__control, .epf-page .v-input__slot { min-width: 0; max-width: 100%; }\n.epf-page .v-text-field input { font-size: 16px !important; }\n.epf-page .epf-toolbar { display: flex; flex-wrap: wrap; gap: 8px; }\n.epf-page .epf-day__range { line-height: 1.75; }\n@media (max-width: 600px) {\n  .epf-page :is(.epf-summary,.epf-student,.epf-item,.epf-day) { padding-inline: 10px !important; }\n  .epf-page .epf-summary__head { flex-wrap: wrap; gap: 8px; }\n  .epf-page .epf-meta { display: grid !important; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }\n  .epf-page .epf-student__head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }\n  .epf-page .epf-student__avatar { width: 44px !important; height: 44px !important; min-width: 44px !important; }\n  .epf-page .epf-student__id { flex: 1 1 120px; }\n  .epf-page .epf-att-group .v-input--radio-group__input > .col { display: grid !important; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px !important; width: 100%; max-width: 100%; }\n  .epf-page .epf-att-group .epf-att { margin: 0 !important; padding: 7px 6px !important; min-height: 46px; min-width: 0; border-radius: 12px; border: 1px solid rgba(128,128,128,.28); display: flex; align-items: center; }\n  .epf-page .epf-att .v-radio { margin: 0 !important; width: 100%; min-width: 0; }\n  .epf-page .epf-att :is(.v-label,.epf-att__txt) { white-space: normal !important; font-size: 14px; line-height: 1.4; }\n  .epf-page .epf-att .v-input--selection-controls__input { flex-shrink: 0; margin-inline-end: 4px !important; }\n  .epf-page .epf-att:has(input:checked) { border-color: var(--v-primary-base, currentColor); background: rgba(128,128,128,.08); }\n  .epf-page .epf-type-tabs .v-slide-group__wrapper { overflow: visible !important; contain: none !important; }\n  .epf-page .epf-type-tabs :is(.v-slide-group__prev,.v-slide-group__next) { display: none !important; }\n  .epf-page .epf-type-tabs .v-slide-group__content { display: grid !important; grid-template-columns: repeat(3,minmax(0,1fr)); width: 100%; min-width: 0 !important; max-width: 100%; transform: none !important; gap: 5px; }\n  .epf-page .epf-type-tabs .v-tabs-bar { height: auto !important; }\n  .epf-page .epf-type-tabs .v-tabs-slider-wrapper { display: none !important; }\n  .epf-page .epf-type-tabs .v-tab { min-width: 0 !important; max-width: 100% !important; min-height: 44px; padding: 6px 3px !important; white-space: normal; font-size: 13px; border: 1px solid rgba(128,128,128,.22); border-radius: 10px; }\n  .epf-page .epf-type-tabs .v-tab--active { border-color: var(--v-primary-base,currentColor); background: rgba(128,128,128,.12); }\n  .epf-page .epf-item__head { flex-wrap: wrap; gap: 8px; }\n  .epf-page .epf-item__pills { display: flex; flex-wrap: wrap; gap: 5px; }\n  .epf-page .epf-late__row { display: flex; flex-wrap: wrap; gap: 6px; }\n  .epf-page :is(.epf-day__metrics,.epf-day__inputs,.epf-day__actions) .row { margin-inline: 0; }\n  .epf-page .epf-day__radios .v-input--radio-group__input { flex-wrap: wrap; gap: 6px; }\n  .epf-page .epf-day__actions .v-btn { min-height: 44px; }\n}\n@media (max-width: 350px) {\n  .epf-page .epf-meta { grid-template-columns: minmax(0,1fr); }\n  .epf-page .epf-student__score { flex-basis: 100%; }\n}\n/* UI only. Original handlers, disabled states, permissions and forms are untouched. */\nhtml.nz-v2 { background:var(--nz-surface); }\nhtml.nz-v2 .v-application { --v-primary-base:var(--nz-primary); }\nhtml.nz-v2[data-nz-theme]:not([data-nz-theme=original]) .v-application { background:var(--nz-surface)!important;color:var(--nz-ink); }\nhtml.nz-v2[data-nz-theme]:not([data-nz-theme=original]) .v-application :is(.primary,.v-btn.primary,.v-chip.primary) { background-color:var(--nz-primary)!important;border-color:var(--nz-primary)!important; }\nhtml.nz-v2[data-nz-theme]:not([data-nz-theme=original]) .v-application .primary--text { color:var(--nz-primary)!important;caret-color:var(--nz-primary)!important; }\nhtml.nz-v2[data-nz-theme]:not([data-nz-theme=original]) .v-application :is(.v-card,.epf-student,.epf-summary,.epf-item,.v-sheet,.v-menu__content) { background-color:var(--nz-card)!important;color:var(--nz-ink)!important; }\nhtml.nz-v2[data-nz-theme=night] .v-application :is(.v-label,.v-input input,.v-input textarea,.v-list-item__title,.v-list-item__subtitle,.v-tab,.v-select__selection,.v-text-field__slot label,.v-data-table,.v-data-table th,.v-data-table td,.black--text) {color:var(--nz-ink)!important;}\nhtml.nz-v2 .v-application :is(.v-app-bar,.v-navigation-drawer,.v-menu__content) {transition:background-color .2s,box-shadow .2s;}\nhtml.nz-v2 .v-application :is(.v-app-bar,.v-navigation-drawer,.v-menu__content) {backdrop-filter:blur(18px) saturate(145%);-webkit-backdrop-filter:blur(18px) saturate(145%);}\nhtml.nz-v2 .v-application :is(.v-navigation-drawer,.v-menu__content) {background:var(--nz-glass)!important;color:var(--nz-ink)!important;}\nhtml.nz-v2 .v-application .v-app-bar {background:var(--nz-primary)!important;}\nhtml.nz-v2 .v-navigation-drawer .v-list-item {margin:3px 6px;border-radius:13px;transition:background-color .18s,box-shadow .18s,transform .18s;}\nhtml.nz-v2 .v-navigation-drawer .v-list-item.nz-highlight {background:var(--nz-highlight)!important;box-shadow:inset 0 0 0 1px var(--nz-primary);transform:scale(.98);}\nhtml.nz-v2 .v-application :is(.v-main__wrap,.v-card,.v-input,.v-input__control,.v-input__slot,.v-select__selections,.v-list-item__content) {min-width:0;}\nhtml.nz-v2 .v-application :is(.v-list-item__title,.v-list-item__subtitle,.v-select__selection,.v-toolbar__title) {white-space:normal;overflow-wrap:anywhere;text-overflow:clip;}\nhtml.nz-v2 .v-application :is(input,textarea) {font-size:16px!important;}\nhtml.nz-v2 .v-application .v-data-table__wrapper {max-width:100%;overflow-x:auto;}\nhtml.nz-v2 .v-application .v-autocomplete {position:relative;}\nhtml.nz-v2 .v-application .nz-search {position:absolute;z-index:1;inset-inline-end:35px;top:5px;width:30px;height:30px;border-radius:12px;border:1px solid currentColor;background:var(--nz-card);color:var(--nz-primary);font-size:19px;line-height:1;cursor:pointer;}\nhtml.nz-v2 .v-application .nz-has-search .v-input__slot {padding-inline-end:40px!important;}\n@media(max-width:600px){html.nz-v2 .v-application .v-dialog:not(.v-dialog--fullscreen){max-width:calc(100vw - 20px)!important;margin:10px;}html.nz-v2 .v-application .v-list-item__title{line-height:1.5;}html.nz-v2 .epf-student__head{gap:8px;}html.nz-v2 .epf-page .epf-type-tabs .v-slide-group__content{grid-template-columns:repeat(3,minmax(0,1fr));}}\nhtml.nz-v2[data-nz-desktop=true] .epf-students {display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:start;}\nhtml.nz-v2[data-nz-desktop=true] .epf-student {min-width:0;max-width:100%;}\n@media(prefers-reduced-motion:reduce){html.nz-v2 .v-navigation-drawer .v-list-item {transition:none;}}\n";
+            (document.head||root).appendChild(style);
+            style.textContent += `
+            /* Lock gesture zoom, but retain native text selection and scrolling. */
+            html.nz-v2, html.nz-v2 body { touch-action:manipulation; }
+            html.nz-v2 :is(.epf-student__name,.epf-student__meta,.epf-meta__value,.epf-day__range,.epf-day__actual,.epf-title,.v-data-table td,.v-data-table th,.v-card__text p,.v-card__text span:not(.v-btn__content),input,textarea) { -webkit-user-select:text !important; user-select:text !important; -webkit-touch-callout:default !important; }
+            html.nz-v2 :is(.v-btn,.v-radio,.v-tab,.v-navigation-drawer .v-list-item,.v-select__slot) { -webkit-user-select:none; user-select:none; touch-action:manipulation; }
+            html.nz-v2 :is(input,textarea) { -webkit-user-select:text !important; user-select:text !important; }
             `;
-            (document.head || document.documentElement).appendChild(style);
+            root.classList.add('nz-v2');
+            let prefs={theme:'original',primary:'#002B49',surface:'#F5F1EB',ink:'#17354A',dark:false,opacity:.35,desktop:false,keyboard:true};
+            let originalViewport=null,viewport=null;
+            function apply(p) {
+              prefs={...prefs,...p};
+              root.dataset.nzTheme=prefs.theme; root.dataset.nzDesktop=String(prefs.desktop);
+              const v=root.style; v.setProperty('--nz-primary',prefs.primary);v.setProperty('--nz-surface',prefs.surface);v.setProperty('--nz-ink',prefs.ink);
+              v.setProperty('--nz-card',prefs.dark?'#202D3B':'#FFFFFF');
+              const h=prefs.dark?'27,39,52':'255,255,255';
+              v.setProperty('--nz-glass',`rgba(${h},${Math.max(.62,1-.38*prefs.opacity)})`);
+              v.setProperty('--nz-highlight',prefs.primary+'33');
+              viewport=document.querySelector('meta[name="viewport"]');
+              if(!viewport){viewport=document.createElement('meta');viewport.name='viewport';(document.head||root).appendChild(viewport);}
+              if(originalViewport===null) originalViewport=viewport.content;
+              const retained=(originalViewport||'').split(',').map(x=>x.trim()).filter(x=>x && !/^(width|initial-scale|minimum-scale|maximum-scale|user-scalable)\s*=/i.test(x));
+              const scale=prefs.desktop?'0.35':'1';
+              const locked=[prefs.desktop?'width=1100':'width=device-width',`initial-scale=${scale}`,`minimum-scale=${scale}`,`maximum-scale=${scale}`,'user-scalable=no',...retained].join(', ');
+              if(viewport.content!==locked) viewport.content=locked;
+              enhance();
+            }
+            const managed=new WeakMap();
+            function enhance(){
+              document.querySelectorAll('.v-autocomplete').forEach(box=>{
+                const input=box.querySelector('input:not([type=hidden])'); if(!input||input.disabled||input.readOnly)return;
+                if(!managed.has(input)) managed.set(input,input.getAttribute('inputmode'));
+                let button=box.querySelector('.nz-search');
+                if(!prefs.keyboard){ if(button)button.remove();box.classList.remove('nz-has-search');const mode=managed.get(input);if(mode===null)input.removeAttribute('inputmode');else input.setAttribute('inputmode',mode);return; }
+                if(input.dataset.nzSearching!=='1') input.setAttribute('inputmode','none');
+                if(!button){button=document.createElement('button');button.type='button';button.className='nz-search';button.textContent='â';button.setAttribute('aria-label','Ø§ÙØ¨Ø­Ø« ÙÙ Ø§ÙØ®ÙØ§Ø±Ø§Øª');button.addEventListener('pointerdown',e=>e.stopPropagation());button.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();input.dataset.nzSearching='1';input.setAttribute('inputmode','text');input.blur();input.focus();});box.appendChild(button);box.classList.add('nz-has-search');input.addEventListener('blur',()=>{delete input.dataset.nzSearching;if(prefs.keyboard)input.setAttribute('inputmode','none');});}
+              });
+            }
+            let scheduled=false;new MutationObserver(()=>{if(!scheduled){scheduled=true;requestAnimationFrame(()=>{scheduled=false;enhance();});}}).observe(document.body||root,{childList:true,subtree:true});
+            // Long hold then drag only in the original navigation drawer. Release selects visually, never triggers a route.
+            let hold=null, active=false, start=null, drawer=null, highlighted=null, suppressUntil=0;
+            function mark(item){if(!item||item===highlighted)return;if(highlighted)highlighted.classList.remove('nz-highlight');highlighted=item;item.classList.add('nz-highlight');}
+            function clear(){clearTimeout(hold);hold=null;start=null;active=false;drawer=null;}
+            document.addEventListener('pointerdown',e=>{const item=e.target.closest('.v-navigation-drawer .v-list-item');if(!item||e.target.closest('input,textarea,button,[contenteditable=true]')||window.getSelection()?.toString())return;drawer=item.closest('.v-navigation-drawer');start={x:e.clientX,y:e.clientY};hold=setTimeout(()=>{active=true;mark(item);},320);},{passive:true});
+            document.addEventListener('pointermove',e=>{if(!start)return;if(!active&&Math.hypot(e.clientX-start.x,e.clientY-start.y)>10){clear();return;}if(active){if(e.cancelable)e.preventDefault();const item=document.elementFromPoint(e.clientX,e.clientY)?.closest('.v-list-item');if(item&&drawer.contains(item))mark(item);}},{passive:false});
+            document.addEventListener('pointerup',()=>{if(active)suppressUntil=Date.now()+450;clear();},{passive:true});
+            document.addEventListener('pointercancel',clear,{passive:true});
+            document.addEventListener('click',e=>{if(e.target.closest('.v-navigation-drawer .v-list-item')){if(Date.now()<suppressUntil){e.preventDefault();e.stopImmediatePropagation();return;}if(highlighted){highlighted.classList.remove('nz-highlight');highlighted=null;}}},true);
+            function position(){const cards=[...document.querySelectorAll('.epf-student')];const index=cards.findIndex(x=>x.getBoundingClientRect().bottom>0);return {path:location.pathname,index,y:window.scrollY,offset:index>=0?cards[index].getBoundingClientRect().top:0};}
+            function restore(pos){if(!pos||pos.path!==location.pathname)return;let attempts=0, timer;const stop=()=>clearInterval(timer);window.addEventListener('touchstart',stop,{once:true,passive:true});timer=setInterval(()=>{attempts++;const cards=document.querySelectorAll('.epf-student');if(pos.index>=0&&cards[pos.index]){window.scrollTo(0,window.scrollY+cards[pos.index].getBoundingClientRect().top-pos.offset);stop();}else if(pos.index<0&&document.documentElement.scrollHeight>=pos.y+innerHeight){window.scrollTo(0,pos.y);stop();}else if(attempts>=25)stop();},200);}
+            window.__nazemUI={apply,position,restore}; apply(prefs);
           })();
-          JS
+          NAZEM_JS
 
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
-          xcrun --sdk iphoneos swiftc -parse-as-library -O -target arm64-apple-ios16.0 -sdk "$SDK" Main.swift -o Payload/Nazem.app/Nazem
-
+          xcrun --sdk iphoneos swiftc -swift-version 5 -parse-as-library -O -target arm64-apple-ios17.0 -sdk "$SDK" Main.swift -o Payload/Nazem.app/Nazem
           plutil -lint Payload/Nazem.app/Info.plist
           chmod +x Payload/Nazem.app/Nazem
           zip -qry Nazem.ipa Payload
           unzip -t Nazem.ipa
-
-      - name: Upload unsigned IPA
+      - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: Nazem-IPA
+          name: Nazem-IPA-v2.1
           path: Nazem.ipa
           if-no-files-found: error
