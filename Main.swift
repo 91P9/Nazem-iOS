@@ -1,0 +1,668 @@
+import SwiftUI
+import WebKit
+import UIKit
+
+struct Profile: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var name: String
+    var group: String
+    var linked: Bool? = nil
+}
+struct Palette: Identifiable {
+    let id: String
+    let name: String
+    let hex: String
+    let surface: String
+    let ink: String
+    let dark: Bool
+    var color: Color { Color(uiColor: UIColor(rgb: hex)) }
+    static let all = [Palette(id:"original",name:"أبيض نهاري",hex:"174460",surface:"F2F4F7",ink:"142B40",dark:false),Palette(id:"sand",name:"بني صحراوي",hex:"795D43",surface:"EDE5D8",ink:"32291F",dark:false),Palette(id:"night",name:"أسود ليلي",hex:"424C58",surface:"101114",ink:"F4F4F5",dark:true)]
+}
+extension UIColor {
+    convenience init(rgb: String) { let n = UInt32(rgb,radix:16) ?? 0; self.init(red: CGFloat((n >> 16)&255)/255,green:CGFloat((n >> 8)&255)/255,blue:CGFloat(n&255)/255,alpha:1) }
+}
+@MainActor final class Preferences: ObservableObject {
+    @Published var theme = "original" { didSet { UserDefaults.standard.set(theme,forKey:"nz.theme") } }
+    @Published var normalScale = UserDefaults.standard.object(forKey:"nz.scale.normal") as? Double ?? (UserDefaults.standard.object(forKey:"nz.scale") as? Double ?? 1) { didSet { UserDefaults.standard.set(normalScale,forKey:"nz.scale.normal") } }
+    @Published var desktopScale = UserDefaults.standard.object(forKey:"nz.scale.desktop") as? Double ?? 1 { didSet { UserDefaults.standard.set(desktopScale,forKey:"nz.scale.desktop") } }
+    var scale: Double { desktop ? desktopScale : normalScale }
+    func setScale(_ value: Double) { if desktop { desktopScale=value } else { normalScale=value } }
+    @Published var opacity = UserDefaults.standard.object(forKey:"nz.opacity") as? Double ?? 0.35 { didSet { UserDefaults.standard.set(opacity,forKey:"nz.opacity") } }
+    @Published var desktop = UserDefaults.standard.bool(forKey:"nz.desktop") { didSet { UserDefaults.standard.set(desktop,forKey:"nz.desktop") } }
+    @Published var keyboard = UserDefaults.standard.object(forKey:"nz.keyboard") as? Bool ?? true { didSet { UserDefaults.standard.set(keyboard,forKey:"nz.keyboard") } }
+    @Published var profiles: [Profile] = (try? JSONDecoder().decode([Profile].self,from:UserDefaults.standard.data(forKey:"nz.profiles") ?? Data())) ?? [] { didSet { UserDefaults.standard.set(try? JSONEncoder().encode(profiles),forKey:"nz.profiles") } }
+    var palette: Palette { Palette.all.first(where:{$0.id == theme}) ?? Palette.all[0] }
+
+    init() {
+        let defaults = UserDefaults.standard
+        guard let savedTheme = defaults.string(forKey: "nz.theme") else { return }
+        theme = Palette.all.contains(where: { $0.id == savedTheme }) ? savedTheme : "original"
+        if theme != savedTheme { defaults.set(theme, forKey: "nz.theme") }
+    }
+
+    func reset() { theme="original"; normalScale=1; desktopScale=1; opacity=0.35; desktop=false; keyboard=true }
+}
+
+enum PendingChanges {
+    case none, present, unavailable
+}
+
+@MainActor final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
+    let web: WKWebView
+    let glassTouchRelay: GlassTouchRelay
+    @Published var error: String? = nil
+    @Published var back = false
+    @Published var busy = false
+    @Published var authenticatedName: String? = nil
+    @Published var authenticatedGroup: String? = nil
+    @Published var loginRequired = true
+    @Published var pending = 0
+    let profileID: UUID
+    private(set) var lostWebContext = false
+    private static let homeURL = URL(string: "https://nazem-plus.com/")!
+    private var active = false
+    private var identityTimer: Timer?
+    private var inspection: UUID?
+    private var navigationGeneration = 0
+    private var currentNavigation: WKNavigation?
+    private var restore: [String: Any]?
+    private var settings = "{}"
+    init(profile: Profile) {
+        profileID = profile.id
+        let c = WKWebViewConfiguration()
+        let relay = GlassTouchRelay()
+        relay.install(on: c.userContentController)
+        glassTouchRelay = relay
+        c.websiteDataStore = WKWebsiteDataStore(forIdentifier:profile.id)
+        c.ignoresViewportScaleLimits = true
+        if let u=Bundle.main.url(forResource:"nazem-ui",withExtension:"js"),let js=try? String(contentsOf:u,encoding:.utf8) {
+            let initializeProfile = "\nwindow.__nazemUI?.apply({profileId: '\(profile.id.uuidString)'});"
+            c.userContentController.addUserScript(WKUserScript(source:js+initializeProfile,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
+        }
+        if let u=Bundle.main.url(forResource:"native-glass-bridge",withExtension:"js"),let js=try? String(contentsOf:u,encoding:.utf8) {
+            c.userContentController.addUserScript(WKUserScript(source:js,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
+        }
+        web=WKWebView(frame:.zero,configuration:c)
+        super.init()
+        web.navigationDelegate=self; web.uiDelegate=self
+        web.allowsBackForwardNavigationGestures=false
+        web.allowsLinkPreview=false
+        web.scrollView.contentInsetAdjustmentBehavior = .never
+        web.scrollView.alwaysBounceHorizontal=false
+        web.scrollView.showsHorizontalScrollIndicator=false
+        web.scrollView.isDirectionalLockEnabled=true
+        web.scrollView.keyboardDismissMode = .interactive
+        // Start with the normal login route. Existing sessions are handled by the original site.
+        web.load(URLRequest(url: Self.homeURL))
+    }
+    deinit { identityTimer?.invalidate() }
+
+    private var isSitePage: Bool {
+        web.url?.scheme == Self.homeURL.scheme && web.url?.host == Self.homeURL.host
+            && (web.url?.port == nil || web.url?.port == 443)
+    }
+
+    func setActive(_ flag: Bool) {
+        guard active != flag else { return }
+        active = flag
+        identityTimer?.invalidate()
+        identityTimer = nil
+        inspection = nil
+        if flag {
+            inspect()
+            identityTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.inspect() }
+            }
+        } else {
+            glassTouchRelay.cancelInteraction()
+        }
+    }
+
+    func inspect() {
+        guard active, isSitePage, !busy, inspection == nil else { return }
+        let request = UUID()
+        inspection = request
+        web.evaluateJavaScript("window.__nazemUI ? JSON.stringify(window.__nazemUI.accountInfo()) : null") { [weak self] result,_ in
+            guard let self, self.inspection == request else { return }
+            self.inspection = nil
+            guard self.active, self.isSitePage,
+                  let raw = result as? String, let data = raw.data(using: .utf8),
+                  let v = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return }
+            let logged=v["authenticated"] as? Bool ?? false
+            if self.loginRequired == logged { self.loginRequired = !logged }
+            let count=v["pending"] as? Int ?? 0
+            if self.pending != count {self.pending=count}
+            if logged,let n=v["name"] as? String,!n.isEmpty {
+                let g=v["group"] as? String
+                if self.authenticatedName != n {self.authenticatedName=n}
+                if self.authenticatedGroup != g {self.authenticatedGroup=g}
+            } else {self.authenticatedName=nil;self.authenticatedGroup=nil}
+        }
+    }
+    func apply(_ p: Preferences) {
+        let a=p.palette
+        let d:[String:Any]=["theme":a.id,"primary":"#"+a.hex,"surface":"#"+a.surface,"ink":"#"+a.ink,"dark":a.dark,"opacity":p.opacity,"desktop":p.desktop,"keyboard":p.keyboard,"scale":p.scale,"profileId":profileID.uuidString]
+        if let data=try? JSONSerialization.data(withJSONObject:d),let json=String(data:data,encoding:.utf8) { settings=json }
+        // Page-wide WebKit scaling produces horizontal whitespace and a tiny desktop viewport.
+        // Use responsive CSS text-density controls instead, with the native toolbar fixed.
+        applyPageSettings()
+    }
+
+    private func applyPageSettings() {
+        guard isSitePage else { return }
+        web.evaluateJavaScript("window.__nazemUI?.apply(\(settings))", completionHandler: nil)
+    }
+
+    func checkPending(_ completion: @escaping (PendingChanges) -> Void) {
+        if lostWebContext {
+            completion(pending == 0 ? .none : .present)
+            return
+        }
+        guard isSitePage else {
+            completion(pending == 0 ? .none : .unavailable)
+            return
+        }
+        let generation = navigationGeneration
+        web.evaluateJavaScript("window.__nazemUI?.pendingCount()") { [weak self] value, _ in
+            guard let self, self.navigationGeneration == generation else {
+                completion(.unavailable)
+                return
+            }
+            if self.isSitePage, let count = value as? Int, count >= 0 {
+                self.pending = count
+                completion(count == 0 ? .none : .present)
+            } else {
+                completion(self.error != nil && self.pending == 0 ? .none : .unavailable)
+            }
+        }
+    }
+
+    func discardPending(_ completion: @escaping (Bool) -> Void) {
+        if lostWebContext {
+            // WebKit terminated the document and its in-memory drafts. The explicit
+            // confirmation acknowledges that a new document cannot restore them.
+            pending = 0
+            completion(true)
+            return
+        }
+        guard isSitePage else { completion(false); return }
+        let generation = navigationGeneration
+        web.callAsyncJavaScript(
+            "return (await window.__nazemUI?.discardPending(true)) === true && window.__nazemUI.pendingCount() === 0",
+            arguments: [:], in: nil, in: .page
+        ) { [weak self] result in
+            guard let self, self.navigationGeneration == generation, self.isSitePage else {
+                completion(false)
+                return
+            }
+            let cleared = (try? result.get()) as? Bool ?? false
+            if cleared { self.pending = 0 }
+            completion(cleared)
+        }
+    }
+
+    func goBackOne(_ completion: @escaping () -> Void) {
+        if web.canGoBack {
+            web.goBack()
+            completion()
+            return
+        }
+        guard isSitePage else { completion(); return }
+        // Vue Router can add same-document entries that aren't visible in the WebKit list.
+        web.evaluateJavaScript("if (history.length > 1 && location.pathname !== '/') history.back()") { _, _ in
+            completion()
+        }
+    }
+
+    func reload(_ completion: @escaping () -> Void) {
+        guard isSitePage, !lostWebContext else {
+            if web.url == nil { web.load(URLRequest(url: Self.homeURL)) }
+            else { web.reload() }
+            completion()
+            return
+        }
+        let generation = navigationGeneration
+        web.evaluateJavaScript("window.__nazemUI?.position()") { [weak self] result, _ in
+            defer { completion() }
+            guard let self, self.navigationGeneration == generation else { return }
+            self.restore = result as? [String: Any]
+            self.web.reload()
+        }
+    }
+
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        currentNavigation = navigation
+        navigationGeneration += 1
+        inspection = nil
+        glassTouchRelay.cancelInteraction()
+        busy = true
+        error = nil
+    }
+
+    func webView(_ webView:WKWebView,didFinish navigation:WKNavigation!) {
+        guard navigation === currentNavigation else { return }
+        currentNavigation = nil
+        lostWebContext = false
+        busy = false
+        back = webView.canGoBack
+        error = nil
+        applyPageSettings()
+        inspect()
+        let position = restore
+        restore = nil
+        if isSitePage, let position {
+            web.callAsyncJavaScript("window.__nazemUI?.restore(position)", arguments: ["position": position],
+                                    in: nil, in: .page) { _ in }
+        }
+    }
+
+    private func fail(_ navigation: WKNavigation?, error: Error) {
+        guard navigation === currentNavigation else { return }
+        currentNavigation = nil
+        restore = nil
+        busy = false
+        if (error as NSError).code != NSURLErrorCancelled { self.error = error.localizedDescription }
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        fail(navigation, error: error)
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        fail(navigation, error: error)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        navigationGeneration += 1
+        inspection = nil
+        currentNavigation = nil
+        restore = nil
+        lostWebContext = true
+        glassTouchRelay.cancelInteraction()
+        busy = false
+        error = "توقفت صفحة الموقع. أعد تحميلها ثم تحقق من حالة الحفظ في السجل."
+    }
+    // Keep user-initiated HTTPS links in this account's WKWebView. Script-driven popups are suppressed.
+    // OAuth, report downloads, and third-party services must be checked in a test account.
+    func webView(_ webView:WKWebView,createWebViewWith configuration:WKWebViewConfiguration,for navigationAction:WKNavigationAction,windowFeatures:WKWindowFeatures)->WKWebView? {
+        if navigationAction.targetFrame == nil,
+           navigationAction.navigationType == .linkActivated,
+           navigationAction.request.url?.scheme == "https" {
+            webView.load(navigationAction.request)
+        }
+        return nil
+    }
+    func webView(_ webView:WKWebView,decidePolicyFor navigationAction:WKNavigationAction,decisionHandler:@escaping (WKNavigationActionPolicy)->Void) {
+        guard let url=navigationAction.request.url else {decisionHandler(.cancel);return}
+        let scheme=(url.scheme ?? "").lowercased()
+        if scheme == "https" || scheme == "about" || scheme == "blob" {decisionHandler(.allow);return}
+        // Keep unrelated external schemes from launching another browser or app automatically.
+        decisionHandler(.cancel)
+    }
+    func webView(_ webView:WKWebView,contextMenuConfigurationForElement elementInfo:WKContextMenuElementInfo,completionHandler:@escaping (UIContextMenuConfiguration?)->Void) {
+        // Remove system link previews. Native editing in ordinary form fields remains available.
+        if elementInfo.linkURL != nil {completionHandler(nil);return}
+        completionHandler(nil)
+    }
+    func webView(_ webView:WKWebView,runJavaScriptAlertPanelWithMessage message:String,initiatedByFrame frame:WKFrameInfo,completionHandler:@escaping ()->Void) {
+        guard let vc=webView.window?.rootViewController else { completionHandler(); return }; var top=vc; while let next=top.presentedViewController {top=next}; let alert=UIAlertController(title:"ناظم",message:message,preferredStyle:.alert); alert.addAction(UIAlertAction(title:"موافق",style:.default){_ in completionHandler()}); top.present(alert,animated:true)
+    }
+    func webView(_ webView:WKWebView,runJavaScriptConfirmPanelWithMessage message:String,initiatedByFrame frame:WKFrameInfo,completionHandler:@escaping (Bool)->Void) {
+        guard let vc=webView.window?.rootViewController else { completionHandler(false); return }; var top=vc; while let next=top.presentedViewController {top=next}; let alert=UIAlertController(title:"ناظم",message:message,preferredStyle:.alert); alert.addAction(UIAlertAction(title:"إلغاء",style:.cancel){_ in completionHandler(false)}); alert.addAction(UIAlertAction(title:"موافق",style:.default){_ in completionHandler(true)}); top.present(alert,animated:true)
+    }
+}
+// Compatibility: legacy WebSurface remains available for diagnostics.
+struct WebSurface: UIViewRepresentable {
+    let web: WKWebView
+    func makeUIView(context:Context)->WKWebView { web }
+    func updateUIView(_ v:WKWebView,context:Context) {}
+}
+struct Glass: ViewModifier {
+    var opacity:Double
+    var color:Color
+    func body(content:Content)->some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular.tint(color.opacity(opacity * 0.42)), in: RoundedRectangle(cornerRadius:24))
+        } else {
+            fallback(content)
+        }
+        #else
+        fallback(content)
+        #endif
+    }
+    private func fallback(_ content:Content)->some View {
+        content.background(.ultraThinMaterial,in:RoundedRectangle(cornerRadius:24)).background(color.opacity(opacity*0.45),in:RoundedRectangle(cornerRadius:24)).overlay(RoundedRectangle(cornerRadius:24).strokeBorder(.white.opacity(0.20),lineWidth:1))
+    }
+}
+@main struct NazemApp:App {
+    @StateObject private var p=Preferences()
+    var body:some Scene { WindowGroup { MainScreen().environmentObject(p).tint(p.palette.color).preferredColorScheme(p.palette.dark ? .dark : .light) } }
+}
+
+private enum BrowserAction {
+    case accounts, switchAccount(Profile), reload, back
+
+    var discardTitle: String {
+        switch self {
+        case .accounts, .switchAccount: return "تغيير الحساب دون حفظ"
+        case .reload: return "تأكيد التحديث دون حفظ"
+        case .back: return "الرجوع دون حفظ"
+        }
+    }
+}
+
+private struct BrowserTransition {
+    let id = UUID()
+    let source: Browser
+    let action: BrowserAction
+}
+
+struct MainScreen:View {
+    @EnvironmentObject var p:Preferences
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var profile:Profile?
+    @State private var browser:Browser?
+    @State private var browsers:[UUID:Browser]=[:]
+    @State private var linkedRequest:UUID?
+    @State private var choose=true
+    @State private var showSettings=false
+    @State private var transition: BrowserTransition?
+    @State private var showConfirmation = false
+    @State private var discarding = false
+    @State private var transitionError = ""
+    @State private var showTransitionError = false
+    var body:some View {
+        ZStack {
+            Color(uiColor:UIColor(rgb:p.palette.surface)).ignoresSafeArea()
+            if let b=browser, let selected=profile, !choose {
+                BrowserScreen(browser:b,profile:selected,profiles:p.profiles,
+                    choose:{request(.accounts, from: b)},
+                    switchAccount:{account in request(.switchAccount(account), from: b)},
+                    settings:{showSettings=true},
+                    reload:{request(.reload, from: b)},
+                    goBack:{request(.back, from: b)},
+                    transitioning:transition != nil,
+                    glassGesturesActive:!showSettings && transition == nil && !showTransitionError && scenePhase == .active)
+                    .id(b.profileID)
+                    .onAppear { b.setActive(scenePhase == .active) }
+                    .onDisappear { b.setActive(false) }
+                    .onReceive(b.$authenticatedName){_ in Task { @MainActor in sync(b) }}
+                    .onReceive(b.$authenticatedGroup){_ in Task { @MainActor in sync(b) }}
+                    .onReceive(b.$loginRequired){_ in Task { @MainActor in sync(b) }}
+            }
+            if choose { AccountScreen(current:profile,open:open,link:{a in linkedRequest=a.id;open(a)},remove:remove,settings:{showSettings=true},close:browser == nil ? nil : {withAnimation(.spring(response:0.35,dampingFraction:0.85)){choose=false}}).transition(.move(edge:.bottom).combined(with:.opacity)) }
+        }.sheet(isPresented:$showSettings){ SettingsScreen().environmentObject(p).presentationDragIndicator(.visible) }
+        .onChange(of:scenePhase) { phase in browser?.setActive(!choose && phase == .active) }
+        .onChange(of:p.profiles){_ in if let current=profile,let updated=p.profiles.first(where:{$0.id==current.id}){profile=updated} }
+        .onChange(of:p.theme){_ in apply()}.onChange(of:p.normalScale){_ in apply()}.onChange(of:p.desktopScale){_ in apply()}.onChange(of:p.opacity){_ in apply()}.onChange(of:p.desktop){_ in apply()}.onChange(of:p.keyboard){_ in apply()}
+        .confirmationDialog("تغييرات غير محفوظة", isPresented: $showConfirmation, titleVisibility: .visible, presenting: transition) { request in
+            Button(request.action.discardTitle, role: .destructive) { discardAndContinue(request) }
+            Button("البقاء للحفظ", role: .cancel) { finish(request) }
+        } message: { request in
+            if request.source.lostWebContext {
+                Text("توقفت صفحة الموقع وفُقدت المسودات الموجودة في ذاكرتها. تحقق من حالة السجل بعد المتابعة.")
+            } else {
+                Text("لديك تعديلات معلقة. المتابعة دون حفظ تلغي المسودات المحلية بعد التحقق من حالة السجل.")
+            }
+        }
+        .onChange(of: showConfirmation) { presented in
+            if !presented, !discarding, let transition { finish(transition) }
+        }
+        .alert("تعذر المتابعة", isPresented: $showTransitionError) {
+            Button("البقاء للتحقق", role: .cancel) {}
+        } message: {
+            Text(transitionError)
+        }
+    }
+
+    private func request(_ action: BrowserAction, from source: Browser) {
+        guard transition == nil, browser === source else { return }
+        if case .switchAccount(let account) = action, account.id == source.profileID { return }
+        let request = BrowserTransition(source: source, action: action)
+        transition = request
+        source.glassTouchRelay.cancelInteraction()
+        source.checkPending { state in
+            guard transition?.id == request.id, browser === source else { return }
+            switch state {
+            case .none: proceed(request)
+            case .present: showConfirmation = true
+            case .unavailable:
+                finish(request)
+                reportTransitionError("تعذر التحقق من حالة التعديلات المعلقة. بقيت الصفحة الحالية مفتوحة.")
+            }
+        }
+    }
+
+    private func discardAndContinue(_ request: BrowserTransition) {
+        guard transition?.id == request.id, browser === request.source else { return }
+        discarding = true
+        request.source.discardPending { cleared in
+            guard transition?.id == request.id, browser === request.source else { return }
+            if cleared { proceed(request) }
+            else {
+                finish(request)
+                reportTransitionError("تعذر إلغاء التغييرات المعلقة. راجع حالة الحفظ في الصفحة الحالية.")
+            }
+        }
+    }
+
+    private func proceed(_ request: BrowserTransition) {
+        switch request.action {
+        case .accounts:
+            request.source.setActive(false)
+            choose = true
+            finish(request)
+        case .switchAccount(let account):
+            open(account)
+            finish(request)
+        case .reload: request.source.reload { finish(request) }
+        case .back: request.source.goBackOne { finish(request) }
+        }
+    }
+
+    private func finish(_ request: BrowserTransition) {
+        guard transition?.id == request.id else { return }
+        transition = nil
+        discarding = false
+        showConfirmation = false
+    }
+
+    private func reportTransitionError(_ message: String) {
+        transitionError = message
+        showTransitionError = true
+    }
+
+    func apply(){browser?.apply(p)}
+    func open(_ a:Profile){
+        guard let account = p.profiles.first(where: { $0.id == a.id }) else { return }
+        let next = browsers[account.id] ?? Browser(profile: account)
+        if browser !== next { browser?.setActive(false) }
+        browsers[account.id] = next
+        profile = account
+        browser = next
+        next.apply(p)
+        choose = false
+        next.setActive(scenePhase == .active)
+    }
+    func sync(_ b:Browser){
+        guard browser === b, !b.loginRequired, let n=b.authenticatedName,!n.isEmpty,let i=p.profiles.firstIndex(where:{$0.id==b.profileID}) else{return}
+        if p.profiles[i].linked != false || linkedRequest==b.profileID {
+            if p.profiles[i].name != n {p.profiles[i].name=n}
+            if let group=b.authenticatedGroup,!group.isEmpty,p.profiles[i].group != group {p.profiles[i].group=group}
+            linkedRequest=nil
+        }
+    }
+    func remove(_ a:Profile){
+        guard (browsers[a.id]?.pending ?? 0) == 0 else {
+            reportTransitionError("افتح الحساب واحفظ تعديلاته أو ألغها قبل حذفه من الجهاز.")
+            return
+        }
+        browsers[a.id]?.setActive(false)
+        if profile?.id==a.id {browser=nil;profile=nil;choose=true}
+        browsers.removeValue(forKey:a.id);p.profiles.removeAll(where:{$0.id==a.id})
+        // Remove only this account's local website data, not the server account.
+        let store=WKWebsiteDataStore(forIdentifier:a.id)
+        store.removeData(ofTypes:WKWebsiteDataStore.allWebsiteDataTypes(),modifiedSince:Date.distantPast,completionHandler:{})
+    }
+}
+struct BrowserScreen:View {
+    @EnvironmentObject var p:Preferences
+    @ObservedObject var browser:Browser
+    let profile:Profile
+    let profiles:[Profile]
+    let choose:()->Void
+    let switchAccount:(Profile)->Void
+    let settings:()->Void
+    let reload:()->Void
+    let goBack:()->Void
+    let transitioning: Bool
+    let glassGesturesActive: Bool
+    var body:some View {
+        VStack(spacing:0){
+            HStack(spacing:8){
+                Button(action:settings){Image(systemName:"gearshape").frame(width:40,height:46)}.accessibilityLabel("الإعدادات")
+                Button(action:reload){Image(systemName:"arrow.clockwise").frame(width:40,height:46)}.accessibilityLabel("تحديث")
+                Button(action:goBack){Image(systemName:"arrow.uturn.backward").frame(width:40,height:46)}.accessibilityLabel("رجوع صفحة")
+                Spacer(minLength:0)
+                Menu {
+                    ForEach(profiles) { account in
+                        Button(action:{switchAccount(account)}) {
+                            if account.id == profile.id {Label(account.name,systemImage:"checkmark")}
+                            else {Text(account.name)}
+                        }
+                    }
+                    Divider()
+                    Button("إدارة الحسابات",action:choose)
+                } label: {
+                    HStack(spacing:5){Text("الحسابات").font(.subheadline.weight(.semibold));Image(systemName:"chevron.down").font(.caption2)}
+                        .padding(.horizontal,10).frame(minHeight:46)
+                }.accessibilityLabel("الحسابات")
+            }
+            .foregroundStyle(Color(uiColor:UIColor(rgb:p.palette.ink)))
+            .padding(.horizontal,7)
+            .modifier(Glass(opacity:p.opacity,color:p.palette.color))
+            .padding(.horizontal,8).padding(.vertical,5)
+            .disabled(transitioning)
+            if browser.busy {ProgressView().progressViewStyle(.linear)}
+            if let error=browser.error {Text(error).font(.caption).padding(8);Button("إعادة المحاولة",action:reload).disabled(transitioning)}
+            NativeGlassSurface(web: browser.web, touchRelay: browser.glassTouchRelay, active: glassGesturesActive)
+                .id(browser.profileID)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .allowsHitTesting(!transitioning)
+        }
+    }
+}
+struct AccountScreen:View {
+    @EnvironmentObject var p:Preferences
+    let current:Profile?
+    let open:(Profile)->Void
+    let link:(Profile)->Void
+    let remove:(Profile)->Void
+    let settings:()->Void
+    let close:(()->Void)?
+    @State private var selected:UUID?
+    @State private var add=false
+    @State private var name=""
+    @State private var group=""
+    @State private var editing: Profile? = nil
+    @State private var deleting: Profile? = nil
+    @State private var rowFrames:[UUID:CGRect]=[:]
+    @GestureState private var heldAccount: UUID?
+    var body:some View {
+        ZStack {
+            Color(uiColor:UIColor(rgb:p.palette.surface)).ignoresSafeArea()
+            VStack(alignment:.leading,spacing:18){
+                HStack{Button(action:settings){Image(systemName:"gearshape").font(.title2).frame(width:44,height:44).modifier(Glass(opacity:p.opacity,color:p.palette.color))};Spacer();if let close {Button(action:close){Image(systemName:"xmark").frame(width:44,height:44)}}}
+                Image(uiImage:UIImage(named:"AppIcon") ?? UIImage()).resizable().scaledToFit().frame(width:92,height:92).clipShape(RoundedRectangle(cornerRadius:20));Text("ناظم بلس").font(.largeTitle.bold());Text("اختر حساب المعلم").font(.title3.weight(.medium));Text("اضغط مرة للتحديد، ومرة أخرى للدخول. لكل حساب جلسة مستقلة.").font(.subheadline).foregroundStyle(.secondary)
+                ScrollView {
+                    VStack(spacing:8){
+                        ForEach(p.profiles){a in
+                            let highlighted = (heldAccount ?? selected) == a.id
+                            HStack(spacing: 12) {
+                                Image(systemName: "person.crop.circle.fill").font(.system(size: 34)).foregroundStyle(p.palette.color)
+                                VStack(alignment: .leading) {
+                                    Text(a.name).font(.headline).fixedSize(horizontal: false, vertical: true)
+                                    if !a.group.isEmpty { Text(a.group).font(.caption).foregroundStyle(.secondary) }
+                                }
+                                Spacer()
+                                Menu {
+                                    Button("تعديل الاسم والحلقة", systemImage: "pencil") { editing = a; name = a.name; group = a.group }
+                                    Button("نقل للأعلى", systemImage: "arrow.up") { move(a, by: -1) }
+                                    Button("نقل للأسفل", systemImage: "arrow.down") { move(a, by: 1) }
+                                    Button("حذف الحساب من الجهاز", systemImage: "trash", role: .destructive) { deleting = a }
+                                } label: {
+                                    Image(systemName: "ellipsis.circle").font(.title3).frame(width: 36, height: 44)
+                                }.accessibilityLabel("إدارة الحساب")
+                                Image(systemName: selected == a.id ? "checkmark.circle.fill" : "circle").foregroundStyle(p.palette.color)
+                            }
+                            .padding(13)
+                            .background {
+                                if heldAccount == a.id { Color.clear.modifier(Glass(opacity: p.opacity, color: p.palette.color)) }
+                            }
+                            .background(highlighted ? p.palette.color.opacity(p.palette.dark ? 0.28 : 0.15) :
+                                        Color(uiColor: UIColor(rgb: p.palette.dark ? "263546" : "FFFFFF")),
+                                        in: RoundedRectangle(cornerRadius: 22))
+                            .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(
+                                highlighted ? p.palette.color : Color.gray.opacity(0.2), lineWidth: highlighted ? 2 : 1))
+                            .contentShape(Rectangle())
+                            .background(GeometryReader{g in Color.clear.preference(key:RowPositions.self,value:[a.id:g.frame(in:.named("accounts"))])})
+                            .onTapGesture {
+                                guard heldAccount == nil else { return }
+                                if selected == a.id { open(a) }
+                                else { withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) { selected = a.id } }
+                            }
+                        }
+                    }.padding(3).coordinateSpace(name:"accounts").onPreferenceChange(RowPositions.self){rowFrames=$0}
+                    .simultaneousGesture(LongPressGesture(minimumDuration: 0.3, maximumDistance: 12)
+                        .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named("accounts")))
+                        .updating($heldAccount) { value, held, _ in
+                            if case .second(true, let drag?) = value { held = account(at: drag.location) }
+                        }
+                        .onEnded { value in
+                            if case .second(true, let drag?) = value, let id = account(at: drag.location) {
+                                selected = id
+                            }
+                        })
+                }
+                Button{let a=Profile(name:"حساب جديد — تسجيل الدخول",group:"",linked:true);p.profiles.append(a);open(a)}label:{Label("إضافة معلم وحلقة",systemImage:"plus.circle.fill").font(.headline).frame(maxWidth:.infinity).padding(15)}.buttonStyle(.borderedProminent).clipShape(RoundedRectangle(cornerRadius:20))
+                Text("جلسة مستقلة لكل معلم. عند انتهاء الجلسة استخدم التعبئة التلقائية الآمنة من الآيفون.").font(.caption).foregroundStyle(.secondary)
+            }.padding(20).environment(\.layoutDirection,.rightToLeft)
+        }.onAppear{selected=current?.id}
+        .alert("حذف الحساب من هذا الجهاز؟",isPresented:Binding(get:{deleting != nil},set:{if !$0 {deleting=nil}})) {
+            Button("حذف",role:.destructive){if let a=deleting {remove(a)};deleting=nil}
+            Button("إلغاء",role:.cancel){deleting=nil}
+        } message:{Text("هذا يحذف بطاقة المعلم وجلسة الجهاز فقط، ولا يحذف حساب الجمعية أو بياناته.")}
+        .sheet(item:$editing,onDismiss:{editing=nil}){ a in
+            NavigationStack{Form{Button("الربط التلقائي مع الموقع"){if let i=p.profiles.firstIndex(where:{$0.id==a.id}){p.profiles[i].linked=true};editing=nil;link(a)};TextField("اسم المعلم الكامل",text:$name);TextField("الحلقة الافتراضية",text:$group);Button("حفظ التعديل"){if let i=p.profiles.firstIndex(where:{$0.id==a.id}){p.profiles[i].name=name.trimmingCharacters(in:.whitespacesAndNewlines);p.profiles[i].group=group;p.profiles[i].linked=false};editing=nil}.disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}.navigationTitle("تعديل المعلم").toolbar{ToolbarItem(placement:.cancellationAction){Button("إلغاء"){editing=nil}}}}.environment(\.layoutDirection,.rightToLeft)
+        }
+        .sheet(isPresented:$add){NavigationStack{Form{TextField("اسم المعلم الكامل",text:$name);TextField("الحلقة أو المجموعة (اختياري)",text:$group);Button("إضافة والدخول"){let a=Profile(name:name.trimmingCharacters(in:.whitespacesAndNewlines),group:group);p.profiles.append(a);name="";group="";add=false;open(a)}.disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}.navigationTitle("إضافة حساب").toolbar{ToolbarItem(placement:.cancellationAction){Button("إلغاء"){add=false}}}}.environment(\.layoutDirection,.rightToLeft)}
+    }
+
+    private func account(at point: CGPoint) -> UUID? {
+        rowFrames.first { $0.value.contains(point) }?.key
+    }
+
+    private func move(_ account: Profile, by step: Int) {
+        guard let index = p.profiles.firstIndex(where: { $0.id == account.id }),
+              p.profiles.indices.contains(index + step) else { return }
+        p.profiles.swapAt(index, index + step)
+    }
+}
+struct RowPositions:PreferenceKey { static var defaultValue:[UUID:CGRect]=[:];static func reduce(value:inout [UUID:CGRect],nextValue:()->[UUID:CGRect]){value.merge(nextValue(),uniquingKeysWith:{_,new in new})} }
+struct SettingsScreen:View {
+    @EnvironmentObject var p:Preferences
+    @Environment(\.dismiss) var dismiss
+    private var version: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    }
+    var body:some View {
+        NavigationStack{Form{
+            Section("المظهر"){ForEach(Palette.all){a in Button{withAnimation(.easeInOut(duration:0.2)){p.theme=a.id}}label:{HStack{Circle().fill(a.color).frame(width:28,height:28);Text(a.name).foregroundStyle(.primary);Spacer();if p.theme == a.id{Image(systemName:"checkmark.circle.fill")}}}}}
+            Section("حجم العرض"){HStack{Text("الحجم");Spacer();Text("\(Int(p.scale*100))٪").monospacedDigit()};Slider(value:Binding(get:{p.scale},set:{p.setScale($0)}),in:0.5...1.2,step:0.05);Button("استعادة الحجم 100٪"){p.setScale(1)};Toggle("الوضع المكتبي",isOn:$p.desktop);Text("لكل وضع نسبة عرض مستقلة؛ تحجيم الخطوط والبطاقات دون تصغير الصفحة بالكامل.").font(.caption).foregroundStyle(.secondary)}
+            Section("التنقل الزجاجي"){HStack{Text("كثافة اللون الزجاجي");Spacer();Text("\(Int(p.opacity*100))٪")};Slider(value:$p.opacity,in:0...1);Label("معاينة",systemImage:"sparkle").frame(maxWidth:.infinity).padding(12).modifier(Glass(opacity:p.opacity,color:p.palette.color))}
+            Section("الإدخال"){Toggle("فتح القوائم دون لوحة مفاتيح",isOn:$p.keyboard);Text("يمكن استخدام زر البحث داخل القائمة عند الحاجة.").font(.caption).foregroundStyle(.secondary)}
+            Section{Button("استعادة الإعدادات الافتراضية",role:.destructive){p.reset()}};Section{Text("ناظم – إصدار \(version)").font(.caption).foregroundStyle(.secondary)}
+        }.navigationTitle("الإعدادات").toolbar{ToolbarItem(placement:.confirmationAction){Button("تم"){dismiss()}}}}.environment(\.layoutDirection,.rightToLeft)
+    }
+}
