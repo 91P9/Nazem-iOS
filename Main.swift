@@ -372,48 +372,95 @@ struct MainScreen:View {
     @State private var discarding = false
     @State private var transitionError = ""
     @State private var showTransitionError = false
-    var body:some View {
+    var body: some View {
+        transitionConfirmation
+            .onChange(of: showConfirmation) { presented in
+                if !presented, !discarding, let transition { finish(transition) }
+            }
+            .alert("تعذر المتابعة", isPresented: $showTransitionError) {
+                Button("البقاء للتحقق", role: .cancel) {}
+            } message: {
+                Text(transitionError)
+            }
+    }
+
+    private var transitionConfirmation: some View {
+        observedSettings
+            .confirmationDialog("تغييرات غير محفوظة", isPresented: $showConfirmation,
+                                titleVisibility: .visible, presenting: transition) { request in
+                Button(request.action.discardTitle, role: .destructive) { discardAndContinue(request) }
+                Button("البقاء للحفظ", role: .cancel) { finish(request) }
+            } message: { request in
+                if request.source.lostWebContext {
+                    Text("توقفت صفحة الموقع وفُقدت المسودات الموجودة في ذاكرتها. تحقق من حالة السجل بعد المتابعة.")
+                } else {
+                    Text("لديك تعديلات معلقة. المتابعة دون حفظ تلغي المسودات المحلية بعد التحقق من حالة السجل.")
+                }
+            }
+    }
+
+    private var observedSettings: some View {
+        presentedContent
+            .onChange(of: p.theme) { _ in apply() }
+            .onChange(of: p.normalScale) { _ in apply() }
+            .onChange(of: p.desktopScale) { _ in apply() }
+            .onChange(of: p.opacity) { _ in apply() }
+            .onChange(of: p.desktop) { _ in apply() }
+            .onChange(of: p.keyboard) { _ in apply() }
+    }
+
+    private var presentedContent: some View {
+        mainContent
+            .sheet(isPresented: $showSettings) {
+                SettingsScreen().environmentObject(p).presentationDragIndicator(.visible)
+            }
+            .onChange(of: scenePhase) { phase in browser?.setActive(!choose && phase == .active) }
+            .onChange(of: p.profiles) { _ in
+                if let current = profile, let updated = p.profiles.first(where: { $0.id == current.id }) {
+                    profile = updated
+                }
+            }
+    }
+
+    private var mainContent: some View {
         ZStack {
-            Color(uiColor:UIColor(rgb:p.palette.surface)).ignoresSafeArea()
-            if let b=browser, let selected=profile, !choose {
-                BrowserScreen(browser:b,profile:selected,profiles:p.profiles,
-                    choose:{request(.accounts, from: b)},
-                    switchAccount:{account in request(.switchAccount(account), from: b)},
-                    settings:{showSettings=true},
-                    reload:{request(.reload, from: b)},
-                    goBack:{request(.back, from: b)},
-                    transitioning:transition != nil,
-                    glassGesturesActive:!showSettings && transition == nil && !showTransitionError && scenePhase == .active)
-                    .id(b.profileID)
-                    .onAppear { b.setActive(scenePhase == .active) }
-                    .onDisappear { b.setActive(false) }
-                    .onReceive(b.$authenticatedName){_ in Task { @MainActor in sync(b) }}
-                    .onReceive(b.$authenticatedGroup){_ in Task { @MainActor in sync(b) }}
-                    .onReceive(b.$loginRequired){_ in Task { @MainActor in sync(b) }}
+            Color(uiColor: UIColor(rgb: p.palette.surface)).ignoresSafeArea()
+            if let b = browser, let selected = profile, !choose {
+                browserContent(b, selected: selected)
             }
-            if choose { AccountScreen(current:profile,open:open,link:{a in linkedRequest=a.id;open(a)},remove:remove,settings:{showSettings=true},close:browser == nil ? nil : {withAnimation(.spring(response:0.35,dampingFraction:0.85)){choose=false}}).transition(.move(edge:.bottom).combined(with:.opacity)) }
-        }.sheet(isPresented:$showSettings){ SettingsScreen().environmentObject(p).presentationDragIndicator(.visible) }
-        .onChange(of:scenePhase) { phase in browser?.setActive(!choose && phase == .active) }
-        .onChange(of:p.profiles){_ in if let current=profile,let updated=p.profiles.first(where:{$0.id==current.id}){profile=updated} }
-        .onChange(of:p.theme){_ in apply()}.onChange(of:p.normalScale){_ in apply()}.onChange(of:p.desktopScale){_ in apply()}.onChange(of:p.opacity){_ in apply()}.onChange(of:p.desktop){_ in apply()}.onChange(of:p.keyboard){_ in apply()}
-        .confirmationDialog("تغييرات غير محفوظة", isPresented: $showConfirmation, titleVisibility: .visible, presenting: transition) { request in
-            Button(request.action.discardTitle, role: .destructive) { discardAndContinue(request) }
-            Button("البقاء للحفظ", role: .cancel) { finish(request) }
-        } message: { request in
-            if request.source.lostWebContext {
-                Text("توقفت صفحة الموقع وفُقدت المسودات الموجودة في ذاكرتها. تحقق من حالة السجل بعد المتابعة.")
-            } else {
-                Text("لديك تعديلات معلقة. المتابعة دون حفظ تلغي المسودات المحلية بعد التحقق من حالة السجل.")
+            if choose {
+                accountContent
             }
         }
-        .onChange(of: showConfirmation) { presented in
-            if !presented, !discarding, let transition { finish(transition) }
+    }
+
+    private func browserContent(_ b: Browser, selected: Profile) -> some View {
+        let gesturesActive = !showSettings && transition == nil && !showTransitionError && scenePhase == .active
+        return BrowserScreen(browser: b, profile: selected, profiles: p.profiles,
+                             choose: { request(.accounts, from: b) },
+                             switchAccount: { account in request(.switchAccount(account), from: b) },
+                             settings: { showSettings = true },
+                             reload: { request(.reload, from: b) },
+                             goBack: { request(.back, from: b) },
+                             transitioning: transition != nil,
+                             glassGesturesActive: gesturesActive)
+            .id(b.profileID)
+            .onAppear { b.setActive(scenePhase == .active) }
+            .onDisappear { b.setActive(false) }
+            .onReceive(b.$authenticatedName) { _ in Task { @MainActor in sync(b) } }
+            .onReceive(b.$authenticatedGroup) { _ in Task { @MainActor in sync(b) } }
+            .onReceive(b.$loginRequired) { _ in Task { @MainActor in sync(b) } }
+    }
+
+    private var accountContent: some View {
+        let closeAction: (() -> Void)? = browser == nil ? nil : {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { choose = false }
         }
-        .alert("تعذر المتابعة", isPresented: $showTransitionError) {
-            Button("البقاء للتحقق", role: .cancel) {}
-        } message: {
-            Text(transitionError)
-        }
+        return AccountScreen(current: profile, open: open,
+                             link: { a in linkedRequest = a.id; open(a) },
+                             remove: remove, settings: { showSettings = true },
+                             close: closeAction)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
     private func request(_ action: BrowserAction, from source: Browser) {
