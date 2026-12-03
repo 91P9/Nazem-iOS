@@ -5,11 +5,12 @@
 
   const tabs = '.v-tab,[role="tab"]';
   const radios = '.epf-att,.v-radio,[role="radio"]';
-  const listItems = '.v-list-item,[role="option"],[role="menuitem"],.v-list-group__header';
+  const listItems = '.v-list-item,[role="option"],[role="menuitem"],[role="menuitemradio"],[role="menuitemcheckbox"],.v-list-group__header';
   const menuSelector = '.v-menu__content,.v-select-list,[role="listbox"],[role="menu"]';
-  const openerSelector = '.v-select,.v-autocomplete,[aria-haspopup="listbox"],[aria-haspopup="menu"],.v-menu__activator';
-  const activatorSelector = '[aria-haspopup="listbox"],[aria-haspopup="menu"]';
-  const excluded = 'textarea,input:not([type="radio"]),[contenteditable]:not([contenteditable="false"]),.nz-batchbar,.nz-search,#nz-batch-lock,[data-nz-no-glass]';
+  const popupSelector = menuSelector + ',.v-navigation-drawer';
+  const activatorSelector = '[aria-haspopup="listbox"],[aria-haspopup="menu"],[aria-haspopup="true"],[role="combobox"]';
+  const openerSelector = '.v-select,.v-autocomplete,.v-combobox,.v-overflow-btn,.v-menu__activator,' + activatorSelector;
+  const excluded = 'textarea,[contenteditable]:not([contenteditable="false"]),.nz-batchbar,.nz-search,#nz-batch-lock,[data-nz-no-glass]';
   const destructive = /حذف|إزالة|تسجيل الخروج|إلغاء الحساب|اعتماد نهائي|صرف|delete|remove|sign[ -]?out|log[ -]?out/i;
   const prefix = Math.random().toString(36).slice(2);
   let serial = 0;
@@ -23,6 +24,12 @@
     const style = getComputedStyle(el);
     return frame.width > 3 && frame.height > 8 && style.visibility !== 'hidden' && style.display !== 'none';
   }
+  function visiblePopup(el) {
+    if (!displayed(el)) return false;
+    if (getComputedStyle(el).opacity === '0' && el.getAttribute('data-nz-glass-holding') === null) return false;
+    const rect = el.getBoundingClientRect();
+    return !(rect.right <= 0 || rect.bottom <= 0 || rect.left >= window.innerWidth || rect.top >= window.innerHeight);
+  }
   function disabled(el) {
     return !!el.closest('[disabled],[aria-disabled="true"],.v-list-item--disabled,.v-tab--disabled,.v-input--is-disabled') ||
       !!el.querySelector('input:disabled,[aria-disabled="true"]');
@@ -32,7 +39,7 @@
       !!el.querySelector('input[type="radio"]:checked,input[type="checkbox"]:checked');
   }
   function normalized(el) {
-    return el.closest('.epf-att') || el;
+    return el.closest('.epf-att,.v-list-item') || el;
   }
   function options(container, selector) {
     return [...new Set([...container.querySelectorAll(selector)].map(normalized))].filter(displayed);
@@ -44,18 +51,43 @@
     const container = target.closest(containerSelector);
     return {target, container, selector:itemSelector, axis};
   }
+  function referencedPopups(elements) {
+    const ids = elements.filter(Boolean).flatMap(el =>
+      [el.getAttribute('aria-controls'), el.getAttribute('aria-owns')]
+        .filter(Boolean).flatMap(value => value.trim().split(/\s+/))
+    );
+    return [...new Set(ids.map(id => popupRoot(document.getElementById(id))).filter(Boolean))];
+  }
   function describe(hit) {
     if (!hit?.closest || hit.closest(excluded)) return null;
-    const opener = hit.closest(openerSelector);
+    const controlled = hit.closest('button[aria-controls],[role="button"][aria-controls]');
+    const drawerToggle = hit.closest('.v-app-bar__nav-icon,.v-toolbar__nav-icon');
+    const drawers = drawerToggle ? document.querySelectorAll('.v-navigation-drawer') : [];
+    const expectedPopup = drawers.length === 1 ? drawers[0] : null;
+    const opener = hit.closest(openerSelector) ||
+      (controlled && referencedPopups([controlled]).length === 1 ? controlled : null) ||
+      (expectedPopup ? drawerToggle : null);
+    const input = hit.closest('input');
+    if (input && !input.matches('input[type="radio"],input[type="checkbox"]') &&
+        !(opener && (input.readOnly || input.getAttribute('readonly') !== null))) return null;
+    const select = hit.closest('select');
+    if (select) return select.multiple || select.size > 1 ? null : {target:select, select, axis:'vertical'};
     const popup = hit.closest(menuSelector);
+    const plainAction = popup?.matches('[role="menu"]') && hit.closest('button,a[href]');
     const item = groupFor(hit, '.v-tabs,.v-slide-group,[role="tablist"]', tabs, 'horizontal') ||
       groupFor(hit, '.v-radio-group,.v-input--radio-group,.epf-att-group,.epf-student,[role="radiogroup"]', radios, 'vertical') ||
       (hit.closest('.v-btn-toggle') && groupFor(hit, '.v-btn-toggle', '.v-btn,button,[role="button"]', 'horizontal')) ||
       (hit.closest('.v-chip-group') && groupFor(hit, '.v-chip-group', '.v-chip', 'horizontal')) ||
-      groupFor(hit, menuSelector + ',.v-list,.v-navigation-drawer', listItems, 'vertical');
+      groupFor(hit, menuSelector + ',.v-list,.v-navigation-drawer', listItems, 'vertical') ||
+      (plainAction ? {target:plainAction, container:popup, selector:'button,a[href]', axis:'vertical'} : null);
     if (item?.selector === listItems) item.container = popupRoot(popup) || hit.closest('.v-navigation-drawer') || item.container;
-    if (item && (!opener || popup || opener.contains(item.target))) return item;
-    if (opener) return {target:opener, opener, axis:'vertical'};
+    // A select can be rendered inside a list row. Pressing the select owns
+    // that interaction; pressing an option in an open popup still owns the option.
+    if (opener && !popup) {
+      const hitButton = hit.closest('button,[role="button"]');
+      return {target:opener, opener, expectedPopup, axis:'vertical',
+        hitButton:hitButton && opener.contains(hitButton) ? hitButton : null};
+    }
     return item;
   }
   function notify(message) {
@@ -72,7 +104,8 @@
     if (event.pointerType !== 'touch' || !event.isPrimary) return;
     clearCandidate();
     const description = describe(event.target);
-    if (!description || !displayed(description.target) || disabled(description.target) || destructive.test(label(description.target))) {
+    if (!description || !displayed(description.target) || disabled(description.target) ||
+        (!description.select && destructive.test(label(description.target)))) {
       notify({kind:'reset'});
       return;
     }
@@ -91,34 +124,53 @@
   // UIKit cancels the corresponding DOM touch as it claims a recognized long press.
   // Leave its candidate available for begin(), but remove the temporary selection CSS.
   document.addEventListener('pointercancel', releaseEligibleStyle, {capture:true, passive:true});
-  document.addEventListener('pointerup', releaseEligibleStyle, {capture:true, passive:true});
+  document.addEventListener('pointerup', event => {
+    if (candidate?.pointer !== event.pointerId) return;
+    clearCandidate();
+    notify({kind:'reset'});
+  }, {capture:true, passive:true});
+  document.addEventListener('selectstart', event => {
+    if (event.target.closest?.('[data-nz-glass-eligible]') &&
+        !event.target.closest(excluded) &&
+        !event.target.closest('input:not([readonly]):not([type="radio"]):not([type="checkbox"])')) event.preventDefault();
+  }, true);
 
-  function activatorFor(opener) {
-    return opener.matches(activatorSelector) ? opener :
-      opener.querySelector(activatorSelector) || opener.querySelector('.v-input__slot,.v-select__slot') || opener;
+  function activatorFor({opener, hitButton}) {
+    if (opener.matches('button,[role="button"]')) return opener;
+    // Vuetify puts the pointer click listener on the slot. An inner
+    // readonly input can describe ownership without being the activator.
+    return opener.querySelector('.v-input__slot,.v-select__slot') ||
+      hitButton || opener.querySelector(activatorSelector) || opener;
   }
   function popupRoot(el) {
-    return el?.closest('.v-menu__content') || el;
+    return el?.closest('.v-menu__content,.v-navigation-drawer') || el?.closest(menuSelector) || null;
   }
   function visibleMenus() {
-    return [...new Set([...document.querySelectorAll(menuSelector)].map(popupRoot))].filter(displayed);
+    return [...new Set([...document.querySelectorAll(popupSelector)].map(popupRoot))].filter(visiblePopup);
   }
   function ownedMenu(session, allowNew) {
-    const refs = [session.activator, session.opener, session.opener.querySelector('input')].filter(Boolean);
-    const ids = refs.flatMap(el => `${el.getAttribute('aria-controls') || ''} ${el.getAttribute('aria-owns') || ''}`.trim().split(/\s+/)).filter(Boolean);
-    const referenced = [...new Set(ids.map(id => popupRoot(document.getElementById(id))).filter(displayed))];
+    if (session.expectedPopup) return visiblePopup(session.expectedPopup) ? session.expectedPopup : null;
+    const refs = [session.activator, session.opener, session.opener.querySelector('input')];
+    const references = referencedPopups(refs);
+    const referenced = references.filter(visiblePopup);
     if (referenced.length === 1) return referenced[0];
-    if (referenced.length > 1) return null;
-    const inline = [...new Set([...session.opener.querySelectorAll(menuSelector)].map(popupRoot))].filter(displayed);
+    // An explicitly controlled menu still opening must not get confused
+    // with an unrelated popup that became visible during its transition.
+    if (references.length) return null;
+    const inline = [...new Set([...session.opener.querySelectorAll(menuSelector)].map(popupRoot))].filter(visiblePopup);
     if (inline.length === 1) return inline[0];
     if (inline.length > 1 || !allowNew) return null;
     // Vuetify can teleport a menu without an ARIA reference. Only an unambiguous
     // newly visible popup can belong to this opener.
     const appeared = visibleMenus().filter(menu => !session.previouslyOpen.has(menu));
-    return appeared.length === 1 ? appeared[0] : null;
+    if (appeared.length !== 1 || appeared[0].matches('.v-navigation-drawer')) return null;
+    const expanded = refs.some(el => el?.getAttribute('aria-expanded') === 'true') ||
+      session.opener.matches('.v-select--is-menu-active');
+    return expanded ? appeared[0] : null;
   }
   function response(session, reason) {
     const direction = session.container ? getComputedStyle(session.container).direction : null;
+    session.identities = session.items.map(identity);
     return {
       reason,
       axis:session.axis,
@@ -128,45 +180,59 @@
         const title = label(el);
         return {
           id:index, label:title.slice(0, 110) || `خيار ${index + 1}`,
-          disabled:disabled(el) || destructive.test(title),
-          committed:committed(el)
+          disabled:el.disabled === true || disabled(el) || destructive.test(title),
+          committed:session.select ? el.selected : committed(el)
         };
       })
     };
   }
   const empty = reason => ({items:[], reason});
+  function identity(el) {
+    return JSON.stringify([label(el), el.getAttribute('href'), el.getAttribute('data-value'), el.value]);
+  }
   function belongs(session) {
     return session.href === location.href && session.target.isConnected &&
-      (!session.container || displayed(session.container)) && !document.hidden;
+      (!session.container || (session.opener ? visiblePopup(session.container) : displayed(session.container))) &&
+      !document.hidden;
   }
   function captureMenu(session) {
     const menu = ownedMenu(session, session.openedByBridge);
     if (!menu) return empty('await-menu');
     session.container = menu;
     session.items = options(menu, listItems);
+    if (!session.items.length && menu.matches('[role="menu"]')) session.items = options(menu, 'button,a[href]');
     return response(session, session.items.length ? 'ready' : 'await-menu');
   }
   function begin(token) {
     if (active) dismiss(active.token);
     if (!candidate || token !== candidate.token || candidate.href !== location.href) return empty('stale');
     const session = candidate;
-    clearCandidate();
-    if (!belongs(session) || disabled(session.target) || destructive.test(label(session.target))) return empty('stale');
+    candidate = null;
+    if (!belongs(session) || disabled(session.target) || (!session.select && destructive.test(label(session.target)))) {
+      session.target.removeAttribute('data-nz-glass-eligible');
+      return empty('stale');
+    }
     active = session;
+    session.target.setAttribute('data-nz-glass-eligible','');
     session.items = [];
     session.observer = new MutationObserver(() => {
       if (active === session && !belongs(session)) interrupt();
     });
     session.observer.observe(document.documentElement, {subtree:true, childList:true});
+    if (session.select) {
+      session.items = [...session.select.options].filter(option => !option.hidden && !option.closest('optgroup[hidden]'));
+      return response(session, 'ready');
+    }
     if (!session.opener) {
       session.items = session.container ? options(session.container, session.selector) : [session.target];
       return response(session, 'ready');
     }
-    session.activator = activatorFor(session.opener);
+    session.activator = activatorFor(session);
     session.previouslyOpen = new Set(visibleMenus());
     const current = ownedMenu(session, false);
     if (current) return captureMenu(session);
-    if (session.activator.getAttribute('aria-expanded') === 'true') return empty('await-menu');
+    if ([session.activator, session.opener, session.opener.querySelector('input')].some(el =>
+      el?.getAttribute('aria-expanded') === 'true')) return empty('await-menu');
     session.openedByBridge = true;
     session.activator.click();
     return captureMenu(session);
@@ -177,6 +243,7 @@
   }
   function present(token) {
     if (active?.token !== token || !belongs(active)) return false;
+    if (active.opener && ownedMenu(active, active.openedByBridge) !== active.container) return false;
     const popup = active.opener ? active.container : active.target.closest(menuSelector);
     if (popup) {
       active.hiddenMenu = popupRoot(popup);
@@ -205,13 +272,17 @@
     active = null;
     session.observer?.disconnect();
     session.hiddenMenu?.removeAttribute('data-nz-glass-holding');
+    session.target.removeAttribute('data-nz-glass-eligible');
   }
   function choose(token, id) {
     if (active?.token !== token) return false;
     const session = active;
     const chosen = session.items[id];
-    const valid = Number.isInteger(id) && chosen && belongs(session) && displayed(chosen) &&
-      (!session.container || session.container.contains(chosen)) && !disabled(chosen) && !destructive.test(label(chosen));
+    const valid = Number.isInteger(id) && chosen && belongs(session) &&
+      (session.select ? session.select.contains(chosen) && !chosen.hidden : displayed(chosen)) &&
+      (!session.container || session.container.contains(chosen)) && !chosen.disabled && !disabled(chosen) &&
+      (!session.opener || ownedMenu(session, session.openedByBridge) === session.container) &&
+      session.identities[id] === identity(chosen) && !destructive.test(label(chosen));
     finish(session);
     if (!valid) {
       closeOriginalMenu(session);
@@ -219,8 +290,13 @@
     }
     const target = chosen.matches(radios) ? chosen.querySelector('input[type="radio"]') || chosen : chosen;
     try {
-      chosen.scrollIntoView?.({block:'nearest', inline:'nearest'});
-      target.click();
+      if (session.select) {
+        if (session.select.selectedIndex !== chosen.index) {
+          session.select.selectedIndex = chosen.index;
+          session.select.dispatchEvent(new Event('input', {bubbles:true}));
+          session.select.dispatchEvent(new Event('change', {bubbles:true}));
+        }
+      } else target.click();
       return true;
     } catch (_) {
       closeOriginalMenu(session);
@@ -235,6 +311,13 @@
     closeOriginalMenu(session);
     return true;
   }
+  function fallback(token) {
+    if (candidate?.token === token) clearCandidate();
+    if (active?.token !== token) return false;
+    // The original popup remains a normal, visible site control.
+    finish(active);
+    return true;
+  }
   function interrupt() {
     clearCandidate();
     if (!active) return;
@@ -246,5 +329,5 @@
   window.addEventListener('popstate', interrupt);
   window.addEventListener('hashchange', interrupt);
   document.addEventListener('visibilitychange', () => { if (document.hidden) interrupt(); });
-  window.__nazemNative = {begin, scan, present, choose, dismiss, version:'3.2'};
+  window.__nazemNative = {begin, scan, present, choose, dismiss, fallback, version:'3.2'};
 })();

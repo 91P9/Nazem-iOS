@@ -7,8 +7,12 @@
   style.id = 'nazem-ui-v2';
   style.textContent = `
 /* Layout and theme tokens are shared across the embedded pages. */
-html.nz-v2 {color-scheme:light;}
+html.nz-v2 {color-scheme:light; -webkit-text-size-adjust:100%; text-size-adjust:100%;}
 html.nz-v2[data-nz-theme="night"] {color-scheme:dark;}
+/* Allow ordinary pans on both axes while suppressing pinch and double-tap zoom. */
+html.nz-v2, html.nz-v2 body, html.nz-v2 :is(.v-application,.v-menu__content,.v-navigation-drawer,.v-dialog) {
+  touch-action:pan-x pan-y;
+}
 html.nz-v2, html.nz-v2 body, html.nz-v2 #app, html.nz-v2 .v-application {
   box-sizing:border-box; max-width:100%; width:100%; min-width:0; overflow-x:clip;
 }
@@ -49,6 +53,11 @@ html.nz-v2 .v-application :is(.v-input__slot,.v-select__slot,.v-text-field__slot
 html.nz-v2 .v-application :is(.v-select,.v-autocomplete,.v-text-field) input::placeholder {
   color:var(--nz-muted)!important; opacity:1!important;
 }
+/* WebKit zooms focused editable controls when their computed font drops below 16 px. */
+html.nz-v2 :is(input:not([readonly]):not([type="radio"]):not([type="checkbox"]):not([type="range"]),
+  textarea,[contenteditable]:not([contenteditable="false"])) {
+  font-size:max(16px,calc(1rem * var(--nz-scale,1)))!important;
+}
 html.nz-v2 .v-application :is(.v-btn.primary,.v-chip.primary,.v-btn--active.primary) {
   background-color:var(--nz-primary)!important; border-color:var(--nz-primary)!important;
   color:var(--nz-on-primary)!important;
@@ -58,8 +67,13 @@ html.nz-v2 .v-application :is(.v-btn.primary,.v-chip.primary,.v-btn--active.prim
 
 /* Pin navigation contrast across the nested Vuetify sheets, lists, rows and icons. */
 html.nz-v2 :is(.v-navigation-drawer,.v-navigation-drawer__content,.v-app-bar),
-html.nz-v2 .v-navigation-drawer :is(.v-sheet,.v-list,.v-card,.v-navigation-drawer__prepend,.v-navigation-drawer__append),
+html.nz-v2 .v-navigation-drawer :is(.v-sheet,.v-list,.v-card,.v-navigation-drawer__prepend,.v-navigation-drawer__append,
+  .v-toolbar,.v-toolbar__content),
 html.nz-v2 .v-app-bar .v-toolbar__content {
+  background:var(--nz-drawer-bg)!important; color:var(--nz-nav-text)!important;
+}
+html.nz-v2 :is(.v-navigation-drawer,.v-app-bar)
+  :is(.logo,.brand,.brand-logo,[class*="logo-"],[class*="-logo"],[data-logo-container],.primary,.bg-primary,.primary-dark):not(img,svg,path,button,.v-btn,.v-list-item,[role="menuitem"],[role="option"]) {
   background:var(--nz-drawer-bg)!important; color:var(--nz-nav-text)!important;
 }
 html.nz-v2 .v-navigation-drawer
@@ -106,11 +120,14 @@ html.nz-v2 .v-menu__content :is(.v-list-item__title,.v-list-item__subtitle) {
 }
 
 /* Selection styling is scoped to controls, and editable fields keep ordinary touch behavior. */
-html.nz-v2 :is(.v-navigation-drawer .v-list-item,.v-menu__content :is(.v-list-item,[role="option"],[role="menuitem"]),
-  .epf-page :is(.v-tab,.v-radio,.epf-att,[role="tab"]),[data-nz-glass-eligible]) {
+html.nz-v2 :is(button,summary,select,a[href],.v-btn,.v-select__slot,.v-autocomplete__slot,
+  [aria-haspopup="menu"],[aria-haspopup="listbox"],[role="button"],[role="option"],[role="menuitem"],[role="tab"],[role="radio"],
+  .v-navigation-drawer .v-list-item,.v-menu__content .v-list-item,.v-tab,.v-radio,.epf-att,[data-nz-glass-eligible],
+  [data-nz-glass-eligible] input[readonly],.v-select input[readonly],.v-autocomplete input[readonly]) {
   -webkit-touch-callout:none; -webkit-user-select:none; user-select:none;
 }
-html.nz-v2 :is(input:not([type="radio"]):not([type="checkbox"]),textarea,[contenteditable]:not([contenteditable="false"])) {
+html.nz-v2 :is(input:not([readonly]):not([type="radio"]):not([type="checkbox"]):not([type="range"]),
+  textarea,[contenteditable]:not([contenteditable="false"])) {
   -webkit-touch-callout:default; -webkit-user-select:text; user-select:text;
 }
 html.nz-v2 [data-nz-glass-holding] {opacity:0!important; pointer-events:none!important;}
@@ -144,7 +161,7 @@ html.nz-v2 .epf-page .v-btn {max-width:100%;}
 html.nz-v2 .epf-page .v-btn__content {min-width:0; white-space:normal; line-height:1.4; text-align:center;}
 html.nz-v2 .epf-page :is(.v-input,.v-input__control,.v-input__slot) {min-width:0; max-width:100%;}
 html.nz-v2 .epf-page .v-text-field input {
-  font-size:max(1rem,calc(1rem * var(--nz-scale,1)))!important;
+  font-size:max(16px,calc(1rem * var(--nz-scale,1)))!important;
 }
 html.nz-v2 .epf-page .epf-toolbar {display:flex; flex-wrap:wrap; gap:8px;}
 html.nz-v2 .epf-page .epf-day__range {line-height:1.75;}
@@ -175,8 +192,9 @@ html.nz-v2 .epf-page .epf-att {
 }
 html.nz-v2 .epf-page .epf-att :is(.v-radio,.v-label,.epf-att__txt) {cursor:pointer;}
 html.nz-v2 .epf-page .epf-att :is(.v-label,.epf-att__txt) {
-  color:var(--nz-ink)!important; white-space:normal!important; overflow-wrap:anywhere;
-  font-size:max(.875rem,calc(.9375rem * var(--nz-scale,1)))!important; font-weight:650; line-height:1.5;
+  color:var(--nz-ink)!important; white-space:normal!important; overflow-wrap:normal;
+  word-break:normal; hyphens:none; letter-spacing:normal; unicode-bidi:isolate;
+  font-size:max(.875rem,calc(.9375rem * var(--nz-scale,1)))!important; font-weight:650; line-height:1.55;
 }
 html.nz-v2 .epf-page .epf-att:has(input:checked) {
   outline:2px solid var(--nz-attendance-ring)!important; outline-offset:-2px;
@@ -199,25 +217,30 @@ html.nz-v2 .nz-batchbar {
   width:100%!important; margin:0!important; padding:10px 12px!important;
   padding-bottom:max(10px,env(safe-area-inset-bottom))!important;
   border-radius:16px 16px 0 0!important; background:var(--nz-card)!important; color:var(--nz-ink)!important;
-  box-shadow:0 -3px 12px #0002; z-index:30!important; display:flex; flex-wrap:wrap; gap:8px; direction:rtl;
+  box-shadow:0 -3px 12px #0002; z-index:30!important;
+  display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); gap:8px; direction:rtl;
   max-height:46vh; overflow:auto;
 }
 html.nz-v2 .nz-batchbar[hidden], html.nz-v2 .nz-batchbar button[hidden] {display:none!important;}
-html.nz-v2 :is(.nz-batchbar button,.nz-save-attendance) {
-  min-height:44px; padding:9px 13px; border-radius:12px; border:0; line-height:1.4;
+html.nz-v2 :is(.nz-batchbar button,.nz-save-attendance,.nz-save-one,.nz-individual-summary) {
+  box-sizing:border-box; min-width:0; min-height:44px; padding:9px 12px; border-radius:12px; border:0; line-height:1.4;
   background:var(--nz-primary); color:var(--nz-on-primary);
   font-size:max(.875rem,calc(.875rem * var(--nz-scale,1))); font-weight:650; white-space:normal;
 }
-html.nz-v2 .nz-batchbar :is(.nz-discard,.nz-stage-mode[aria-pressed="false"]) {
+html.nz-v2 .nz-batchbar :is(.nz-discard,.nz-reconcile,.nz-reconcile-accept),
+html.nz-v2 .nz-individual-summary {
   background:transparent; color:var(--nz-ink); border:1px solid var(--nz-outline);
 }
-html.nz-v2 .nz-batchbar select {
-  max-width:min(100%,24rem); min-width:0; min-height:44px; padding-inline:8px;
-  background:var(--nz-card); color:var(--nz-ink); border:1px solid var(--nz-outline);
-  border-radius:12px; font:inherit; font-size:1rem;
+html.nz-v2 :is(.nz-batchbar,.nz-individual-actions) button:disabled {
+  color:var(--nz-muted); background:var(--nz-card); border:1px dashed var(--nz-outline);
 }
-html.nz-v2 .nz-batchbar button:disabled {opacity:.55;}
-html.nz-v2 .nz-batchstatus {flex:1 0 100%; color:var(--nz-muted); font-size:.875rem; line-height:1.5;}
+html.nz-v2 .nz-batchstatus {
+  grid-column:1 / -1; color:var(--nz-ink); font-size:max(.875rem,calc(.9375rem * var(--nz-scale,1))); line-height:1.5; font-weight:600;
+}
+html.nz-v2 .nz-individual-actions {max-width:100%; margin-block:8px; direction:rtl;}
+html.nz-v2 .nz-individual-summary {width:fit-content; max-width:100%; cursor:pointer;}
+html.nz-v2 .nz-individual-actions[open] > :not(summary) {margin-block:6px;}
+html.nz-v2 :is(.nz-individual-summary,.nz-save-one):focus-visible {outline:2px solid currentColor; outline-offset:-3px;}
 html.nz-v2 .epf-page.nz-has-batch {padding-bottom:var(--nz-batch-reserve,170px)!important;}
 html.nz-v2 .nz-pending {
   display:inline-block; border-radius:12px; background:var(--nz-warning); color:var(--nz-on-warning)!important;
@@ -268,6 +291,8 @@ html.nz-v2 .nz-has-search {position:relative;}
 @media (max-width:350px) {
   html.nz-v2 .epf-page .epf-meta {grid-template-columns:minmax(0,1fr);}
   html.nz-v2 .epf-page .epf-student__score {flex-basis:100%;}
+  html.nz-v2 .nz-batchbar {gap:6px; padding-inline:8px!important;}
+  html.nz-v2 .nz-batchbar button {padding-inline:8px;}
 }
 @media (prefers-reduced-motion:reduce) {
   html.nz-v2 .v-navigation-drawer .v-list-item {transition:none!important;}
@@ -311,17 +336,32 @@ html.nz-v2 .nz-has-search {position:relative;}
     }
     root.style.setProperty('--nz-scale', String(Math.max(.5, Math.min(1.2, Number(prefs.scale) || 1))));
 
-    const viewport = document.querySelector('meta[name="viewport"]');
-    if (viewport) {
-      const preservedOptions = viewport.content.split(',').map(option => option.trim()).filter(option => {
+    enforceViewport();
+    enhance();
+    scheduleBatch();
+  }
+
+  const viewportSelector = 'meta[name="viewport" i]';
+
+  function enforceViewport() {
+    const viewports = [...document.querySelectorAll(viewportSelector)];
+    if (!viewports.length) {
+      const viewport = document.createElement('meta');
+      viewport.name = 'viewport';
+      (document.head || root).appendChild(viewport);
+      viewports.push(viewport);
+    }
+    for (const viewport of viewports) {
+      const preservedOptions = (viewport.content || '').split(',').map(option => option.trim()).filter(option => {
         const key = option.split('=')[0].trim().toLowerCase();
         return key === 'viewport-fit' || key === 'interactive-widget';
       });
-      const content = ['width=device-width', 'initial-scale=1', ...preservedOptions].join(',');
+      const content = [
+        'width=device-width', 'initial-scale=1', 'minimum-scale=1', 'maximum-scale=1', 'user-scalable=no',
+        ...preservedOptions,
+      ].join(',');
       if (viewport.content !== content) viewport.content = content;
     }
-    enhance();
-    scheduleBatch();
   }
 
   const managedInputs = new WeakMap();
@@ -393,13 +433,22 @@ html.nz-v2 .nz-has-search {position:relative;}
       scheduleBatch();
     });
   }).observe(document.body || root, {childList:true, subtree:true});
+  if (document.head) {
+    new MutationObserver(records => {
+      if (records.some(record => record.type === 'childList' ||
+          (record.target.localName === 'meta' && record.attributeName === 'name') ||
+          record.target.matches(viewportSelector))) enforceViewport();
+    }).observe(document.head, {childList:true, subtree:true, attributeFilter:['content','name']});
+  }
   // Use the existing site handlers for explicit saves and the site's loader for readback.
   const names=['saveAttendance','saveDay','saveOther','completeLate'];
   const queues=new Map();
   const installed=new WeakMap();
   const has=(obj,key)=>Object.prototype.hasOwnProperty.call(obj||{},key);
   const copy=value=>JSON.parse(JSON.stringify(value));
-  let busy=false, batchStatus='', batchTimer=null, stagingKey=null, restoreScroll=null, activeBar=null;
+  let busy=false, batchStatus='', batchTimer=null, statusTimer=null, restoreScroll=null, activeBar=null;
+  const scrollDocument=Math.random().toString(36);
+  let scrollIntent=0;
 
   function getVue(){
     const page=document.querySelector('.epf-page');
@@ -443,12 +492,23 @@ html.nz-v2 .nz-has-search {position:relative;}
     return typeof value==='string'&&value.trim()&&value.length<=150?value.trim():null;
   }
 
+  function groupIdentifier(vm,user){
+    const values=[
+      vm?.selectedHalaqaId,vm?.selectedHalaqa?.id,vm?.halaqaId,vm?.halaqa?.id,
+      vm?.selectedGroupId,vm?.selectedGroup?.id,vm?.groupId,vm?.group?.id,
+      vm?.followUp?.halaqa_id,vm?.followUp?.group_id,vm?.followUp?.halaqa?.id,vm?.followUp?.group?.id,
+      user?.halaqa_id,user?.halaqa?.id,user?.group_id,user?.classroom?.id
+    ];
+    return values.map(identifier).find(value=>value!==null)||null;
+  }
+
   function contextKey(vm){
     const user=account();
     const identity=identifier(user?.id??user?.user_id??user?.employee_id??user?.user?.id??user?.employee?.id);
     const profile=identifier(prefs.profileId);
     const plan=identifier(vm?.planId), date=identifier(vm?.selectedDate);
-    return identity&&profile&&plan&&date?JSON.stringify([profile,identity,location.pathname,plan,date]):null;
+    return identity&&profile&&plan&&date?
+      JSON.stringify([profile,identity,location.pathname,groupIdentifier(vm,user),plan,date]):null;
   }
 
   function snapshot(vm,key){
@@ -498,18 +558,22 @@ html.nz-v2 .nz-has-search {position:relative;}
     const sid=identifier(student?.student_id);
     if(kind==='completeLate'){
       const lateId=identifier(student?.id);
-      return lateId===null?null:{key:'late:'+lateId,kind,sid,args:copy(args)};
+      return lateId===null?null:{key:'late:'+lateId,kind,sid,lateId,args:[...args]};
     }
     if(sid===null)return null;
     if(kind==='saveAttendance'){
       const attendance=String(vm.attendanceOf(student));
-      return ['2','3','4','5'].includes(attendance)?{key:'attendance:'+sid,kind,sid,attendance,args:copy(args)}:null;
+      return ['2','3','4','5'].includes(attendance)?{key:'attendance:'+sid,kind,sid,attendance,args:[...args]}:null;
     }
     if(kind==='saveDay'&&identifier(day?.id)!==null&&vm.canSaveDay(item,day)){
-      return {key:'day:'+sid+':'+day.id,kind,sid,dayId:day.id,form:copy(vm.dayForm(day)),args:copy(args)};
+      const activity=identifier(item?.type??item?.activity_type);
+      return {
+        key:JSON.stringify(['day',sid,identifier(item?.id),activity,identifier(day.id)]),
+        kind,sid,dayId:day.id,activity,form:copy(vm.dayForm(day)),args:[...args]
+      };
     }
     if(kind==='saveOther'&&vm.canSaveOther(student)){
-      return {key:'other:'+sid,kind,sid,form:copy(vm.otherForm(student)),args:copy(args)};
+      return {key:'other:'+sid,kind,sid,form:copy(vm.otherForm(student)),args:[...args]};
     }
     return null;
   }
@@ -519,18 +583,34 @@ html.nz-v2 .nz-has-search {position:relative;}
     if(entry.kind==='saveAttendance')return has(base.attendance,entry.sid)&&String(base.attendance[entry.sid])===entry.attendance;
     if(entry.kind==='saveDay')return has(base.day,entry.dayId)&&stableForm(base.day[entry.dayId])===stableForm(entry.form);
     if(entry.kind==='saveOther'){
-      // This site handler may also record attendance. Only acknowledge that side of
-      // the operation when the official readback contains the value sent.
       return has(base.other,entry.sid)&&stableForm(base.other[entry.sid])===stableForm(entry.form)&&
         (!compareAttendance||!entry.attendanceEffect||
           (has(base.attendance,entry.sid)&&String(base.attendance[entry.sid])===entry.attendanceEffect));
     }
-    return false;
+    return entry.kind==='completeLate'&&entry.serverAccepted===true;
+  }
+
+  function sameKnownValue(current,saved,id,compare){
+    return has(current,id)&&has(saved,id)&&compare(current[id])===compare(saved[id]);
+  }
+
+  function pruneReverted(vm,key){
+    const state=installed.get(vm), base=baselinesFor(state,key), queue=queues.get(key);
+    if(!queue||!base||busy||state.read)return;
+    for(const entry of queue.values()){
+      if(entry.uncertain)continue;
+      const reverted=entry.kind==='saveAttendance'?sameKnownValue(vm.attendanceStatus,base.attendance,entry.sid,String):
+        entry.kind==='saveDay'?sameKnownValue(vm.dayForms,base.day,entry.dayId,stableForm):
+        entry.kind==='saveOther'&&sameKnownValue(vm.otherForms,base.other,entry.sid,stableForm);
+      if(reverted)remove(key,entry);
+    }
+    if(!queue.size)batchStatus='';
   }
 
   function stage(vm,key,entry){
     if(!entry||!key||busy)return;
     const existing=queues.get(key)?.get(entry.key);
+    clearTimeout(statusTimer);
     if(existing?.uncertain){
       batchStatus='تحقق من نتيجة الحفظ السابق أولاً.';
     }else if(observed(baselinesFor(installed.get(vm),key),entry,false)){
@@ -538,7 +618,7 @@ html.nz-v2 .nz-has-search {position:relative;}
       batchStatus='';
     }else{
       put(key,entry);
-      batchStatus='تغييرات محلية لم تُرسل.';
+      batchStatus='';
     }
     scheduleBatch();
   }
@@ -560,7 +640,7 @@ html.nz-v2 .nz-has-search {position:relative;}
   }
 
   function baselinesFor(state,key){
-    return state.baseline?.key===key?state.baseline:null;
+    return state?.baseline?.key===key?state.baseline:null;
   }
 
   function watchLoad(vm,state,args){
@@ -568,7 +648,8 @@ html.nz-v2 .nz-has-search {position:relative;}
     const serial=++state.readSerial;
     const request=Promise.resolve(state.load.apply(vm,args)).then(result=>{
       if(key&&state.readSerial===serial&&active(vm,key)&&result!==false&&
-        !vm.fetchFollowUpApiError?.status&&vm.followUp?.students&&vm.followUp!==previous){
+        !vm.fetchFollowUpApiError?.status&&vm.followUp?.students&&
+        (vm.followUp!==previous||result===true||result?.data?.status===true)){
         try{
           state.baseline=snapshot(vm,key);
           state.readVersion++;
@@ -596,51 +677,70 @@ html.nz-v2 .nz-has-search {position:relative;}
     }
   }
 
+  // Defer only the known no-argument, standalone post-save refreshes. Retain
+  // the official loader for handlers that consume its result or pass arguments.
+  function canDeferRead(method){
+    const source=Function.prototype.toString.call(method);
+    const calls=source.match(/\bloadFollowUp\b/g)||[];
+    if(calls.length&&/\b(?:setTimeout|setInterval|requestAnimationFrame|then|finally|\$nextTick)\b/.test(source))return false;
+    const standalone=source.match(/(?:^|[;{}\n])\s*(?:await\s+)?this\.loadFollowUp\s*\(\s*\)\s*(?=[;}]|\n|$)/g)||[];
+    return calls.length===standalone.length;
+  }
+
   function install(vm,key){
     if(installed.has(vm))return true;
     if(!key||!matchesOriginal(vm))return false;
     let baseline;
     try{baseline=snapshot(vm,key);}catch(_){return false;}
+    const methods=vm.$options.methods;
     const state={
       original:Object.fromEntries(names.map(name=>[name,vm[name]])),
-      load:vm.loadFollowUp, baseline,
-      executingKey:null, executingKind:null, read:null, readSerial:0, readVersion:0
+      deferrable:Object.fromEntries(names.map(name=>[name,canDeferRead(methods[name])])),
+      load:vm.loadFollowUp,baseline,write:null,read:null,readSerial:0,readVersion:0
     };
     installed.set(vm,state);
-    vm.loadFollowUp=function(...args){return watchLoad(vm,state,args);};
+    vm.loadFollowUp=function(...args){
+      if(state.write?.defer&&args.length===0)return Promise.resolve();
+      return watchLoad(vm,state,args);
+    };
     for(const name of names){
       vm[name]=function(...args){
         const currentKey=contextKey(vm);
-        if(state.executingKey){
-          if(currentKey===state.executingKey&&state.executingKind==='saveOther'&&name==='saveAttendance'){
-            return state.original[name].apply(this,args);
+        const write=state.write;
+        if(write){
+          if(!active(vm,write.key)||write.entry.kind!=='saveOther'||name!=='saveAttendance'||
+            write.calledAttendance||identifier(args[0]?.student_id)!==write.entry.sid)return;
+          write.calledAttendance=true;
+          const matching=queues.get(currentKey)?.get('attendance:'+write.entry.sid);
+          if(matching&&matching.attendance===String(vm.attendanceOf(args[0]))){
+            matching.uncertain=true;
+            write.related.push(matching);
           }
-          return;
+          return state.original[name].apply(this,args);
         }
         if(busy)return;
-        if(!currentKey){
-          showStatus('تعذر تأكيد الحساب والخطة قبل الحفظ. حدّث الصفحة بعد استعادة الجلسة.');
+        if(!currentKey||!baselinesFor(state,currentKey)){
+          showStatus('تعذر تأكيد سياق الجلسة قبل تجهيز الحفظ. افتح السجل أولاً.');
           return;
         }
         let entry;
         try{entry=makeEntry(vm,name,args);}catch(_){}
-        // Vuetify may invoke the attendance method from a radio change.
-        // Only the dedicated save controls commit a staged attendance value.
-        if(stagingKey===currentKey||name==='saveAttendance'){
-          stage(vm,currentKey,entry);
-          return;
-        }
-        if(!entry)return state.original[name].apply(this,args);
-        return saveOne(vm,currentKey,entry,args);
+        if(entry)stage(vm,currentKey,entry);
       };
     }
     const originalSet=vm.setAttendanceStatus;
     if(typeof originalSet==='function'){
       vm.setAttendanceStatus=function(student,status){
-        if(busy&&!state.executingKey)return;
+        if(busy&&!state.write)return;
         const currentKey=contextKey(vm);
-        if(state.executingKey&&state.executingKey!==currentKey)return;
-        if(!currentKey||state.executingKey)return originalSet.call(this,student,status);
+        if(state.write){
+          if(state.write.key===currentKey)return originalSet.call(this,student,status);
+          return;
+        }
+        if(!currentKey||!baselinesFor(state,currentKey)){
+          showStatus('تعذر تأكيد سياق الجلسة قبل تعديل الحضور.');
+          return;
+        }
         const stageAttendance=()=>{
           if(active(vm,currentKey)){
             try{stage(vm,currentKey,makeEntry(vm,'saveAttendance',[student]));}catch(_){}
@@ -669,57 +769,63 @@ html.nz-v2 .nz-has-search {position:relative;}
     return true;
   }
 
-  async function executeEntry(vm,key,entry,args){
+  async function executeEntry(vm,key,entry,defer=false){
     const state=installed.get(vm);
+    if(!active(vm,key))return {failed:true,related:[]};
+    const write={key,entry,defer,calledAttendance:false,related:[]};
     const version=state.readVersion;
     if(entry.kind==='saveOther'){
-      const attendance=String(vm.attendanceOf(args[0]));
+      const attendance=String(vm.attendanceOf(entry.args[0]));
       if(['2','5'].includes(attendance))entry.attendanceEffect=attendance;
     }
     entry.uncertain=true;
     put(key,entry);
-    state.executingKey=key;
-    state.executingKind=entry.kind;
-    let result, failure, failed=false;
+    state.write=write;
+    let result,failed=false;
     try{
-      result=await state.original[entry.kind].apply(vm,args);
-    }catch(error){
+      result=await state.original[entry.kind].apply(vm,entry.args);
+      failed=result===false||result?.data?.status===false;
+      if(entry.kind==='completeLate'&&!failed&&result?.data?.status===true)entry.serverAccepted=true;
+    }catch(_){
       failed=true;
-      failure=error;
     }finally{
-      state.executingKey=null;
-      state.executingKind=null;
+      state.write=null;
     }
-    try{
-      if(active(vm,key)){
-        if(state.readVersion===version)await refresh(vm,key);
-        if(state.readVersion!==version&&observed(baselinesFor(state,key),entry))remove(key,entry);
+    if(!defer&&active(vm,key)){
+      if(state.readVersion===version)await refresh(vm,key);
+      if(state.readVersion!==version){
+        confirmObserved(vm,key,[entry,...write.related]);
         replayDrafts(vm,key);
       }
-    }catch(_){
-      showStatus('تعذر تجهيز نتيجة الحفظ. تحقق من السجل.');
     }
-    return {result,failure,failed,confirmed:queues.get(key)?.get(entry.key)!==entry};
+    return {result,failed,related:write.related,confirmed:queues.get(key)?.get(entry.key)!==entry};
   }
 
-  function showStatus(message){
+  function confirmObserved(vm,key,entries){
+    const base=baselinesFor(installed.get(vm),key);
+    for(const entry of entries)if(observed(base,entry))remove(key,entry);
+  }
+
+  function showStatus(message,temporary=false){
+    clearTimeout(statusTimer);
     batchStatus=message;
+    if(temporary)statusTimer=setTimeout(()=>{
+      batchStatus='';
+      renderBatch();
+    },4200);
     scheduleBatch();
   }
 
-  async function saveOne(vm,key,entry,args){
-    if(busy||!active(vm,key))return;
-    if(queues.get(key)?.get(entry.key)?.uncertain){
-      showStatus('تحقق من نتيجة الحفظ السابق أولاً.');
-      return;
-    }
+  async function saveOne(vm,key,entry){
+    if(busy||!active(vm,key)||queues.get(key)?.get(entry.key)!==entry||entry.uncertain)return;
+    if(!confirm('إرسال هذا التغيير وحده الآن؟'))return;
     busy=true;
     const pos=position();
+    renderBatch();
     try{
-      const outcome=await executeEntry(vm,key,entry,args);
-      batchStatus=outcome.confirmed?'تحقق الحفظ من سجل الموقع.':'توجد نتيجة حفظ تحتاج إلى التحقق.';
-      if(outcome.failed)throw outcome.failure;
-      return outcome.result;
+      applyEntry(vm,entry);
+      const outcome=await executeEntry(vm,key,entry);
+      showStatus(outcome.confirmed?'تم تأكيد التغيير من سجل الموقع.':'توجد نتيجة حفظ تحتاج إلى التحقق.',outcome.confirmed);
     }finally{
       busy=false;
       if(active(vm,key))restore(pos);
@@ -734,19 +840,30 @@ html.nz-v2 .nz-has-search {position:relative;}
     if(!confirm(`إرسال ${entries.length} تغييرًا إلى خادم الجمعية للحساب والخطة المفتوحين؟`))return;
     busy=true;
     const pos=position();
-    let confirmed=0;
+    const {deferrable}=installed.get(vm);
+    const defer=entries.every(({kind})=>deferrable[kind]&&(kind!=='saveOther'||deferrable.saveAttendance));
+    const submitted=new Set();
+    renderBatch();
     try{
       for(const entry of entries){
         if(!active(vm,key))break;
+        if(queue.get(entry.key)!==entry||submitted.has(entry))continue;
         applyEntry(vm,entry);
-        const outcome=await executeEntry(vm,key,entry,entry.args);
-        if(!outcome.confirmed)break;
-        confirmed++;
+        submitted.add(entry);
+        const outcome=await executeEntry(vm,key,entry,defer);
+        for(const related of outcome.related)submitted.add(related);
+        if(outcome.failed||(!defer&&!outcome.confirmed))break;
+      }
+      if(defer&&submitted.size&&await refresh(vm,key)){
+        confirmObserved(vm,key,submitted);
+        replayDrafts(vm,key);
       }
       const remaining=queues.get(key)?.size||0;
-      batchStatus=`تحقق الحفظ لعدد ${confirmed}. التغييرات المعلقة: ${remaining}.`;
+      const confirmed=[...submitted].filter(entry=>queue.get(entry.key)!==entry).length;
+      showStatus(confirmed?'تم تأكيد '+confirmed+' من التغييرات من سجل الموقع.':
+        'تحقق من نتيجة الحفظ في سجل الموقع.',remaining===0);
     }catch(_){
-      batchStatus='تعذر إكمال الحفظ الجماعي. راجع السجل والتغييرات المعلقة.';
+      showStatus('تعذر إكمال الحفظ الجماعي. راجع السجل والتغييرات المعلقة.');
     }finally{
       busy=false;
       if(active(vm,key))restore(pos);
@@ -791,33 +908,67 @@ html.nz-v2 .nz-has-search {position:relative;}
     showStatus('أُنهي التحقق وفق القيم الحالية في سجل الموقع.');
   }
 
+  function originalValue(base,entry){
+    if(entry.kind==='saveAttendance')return [base?.attendance,entry.sid,'attendanceStatus'];
+    if(entry.kind==='saveDay')return [base?.day,entry.dayId,'dayForms'];
+    if(entry.kind==='saveOther')return [base?.other,entry.sid,'otherForms'];
+    return null;
+  }
+
   async function discardPending(skipConfirmation=false){
     if(busy)return false;
     if(!totalPending())return true;
     const vm=getVue(), key=contextKey(vm), queue=queues.get(key);
     if(!queue||totalPending()!==queue.size){
-      showStatus('توجد مسودات في حساب أو خطة أو تاريخ آخر. ارجع إلى سياقها أولاً.');
+      showStatus('توجد مسودات في حساب أو حلقة أو خطة أو تاريخ آخر. ارجع إلى سياقها أولاً.');
       return false;
     }
-    if([...queue.values()].some(entry=>entry.uncertain)){
+    const entries=[...queue.values()];
+    if(entries.some(entry=>entry.uncertain)){
       showStatus('تحقق من نتيجة الحفظ السابقة قبل الإلغاء.');
       return false;
     }
-    if(!skipConfirmation&&!confirm('إلغاء المسودات واستعادة سجل الموقع؟'))return false;
+    if(!skipConfirmation&&!confirm('إلغاء المسودات واستعادة القيم الأصلية؟'))return false;
     busy=true;
     const pos=position();
     try{
-      if(!await refresh(vm,key)){
-        batchStatus='تعذر استعادة السجل. بقيت المسودات المحلية.';
+      const baseline=baselinesFor(installed.get(vm),key);
+      const changes=entries.map(entry=>originalValue(baseline,entry)).filter(Boolean);
+      if(changes.every(([values,id])=>has(values,id))){
+        for(const [values,id,field] of changes)vm.$set(vm[field],id,copy(values[id]));
+      }else if(!await refresh(vm,key)){
+        showStatus('تعذر استعادة السجل. بقيت المسودات المحلية.');
         if(active(vm,key))replayDrafts(vm,key);
         return false;
       }
       queues.delete(key);
-      batchStatus='أُلغيت المسودات وعُرض سجل الموقع.';
-      restore(pos);
+      showStatus('أُلغيت التغييرات المعلقة.',true);
       return true;
     }finally{
       busy=false;
+      if(active(vm,key))restore(pos);
+      renderBatch();
+    }
+  }
+
+  async function refreshPreservingDrafts(){
+    const vm=getVue(), key=contextKey(vm);
+    if(busy||!key||!installed.has(vm))return false;
+    const pos=position();
+    busy=true;
+    renderBatch();
+    try{
+      if(!await refresh(vm,key)){
+        showStatus('تعذر تحديث السجل. بقيت التغييرات المحلية.');
+        return false;
+      }
+      const uncertain=[...queues.get(key)?.values()||[]].filter(entry=>entry.uncertain);
+      confirmObserved(vm,key,uncertain);
+      replayDrafts(vm,key);
+      return true;
+    }finally{
+      busy=false;
+      if(active(vm,key))restore(pos);
       renderBatch();
     }
   }
@@ -856,35 +1007,20 @@ html.nz-v2 .nz-has-search {position:relative;}
     return button;
   }
 
-  function toggleStaging(){
-    const key=contextKey(getVue());
-    if(!key||busy)return;
-    stagingKey=stagingKey===key?null:key;
-    showStatus(stagingKey?'التجهيز الجماعي مفعّل. تضيف أزرار الحفظ مسودات حتى ترسلها من الشريط.':'الحفظ الفردي مفعّل.');
-  }
-
   function makeBar(page){
     const bar=document.createElement('section');
     bar.id='nz-batchbar';
     bar.className='nz-batchbar';
-    const mode=batchButton('nz-stage-mode','تجهيز للحفظ الجماعي',toggleStaging);
-    const save=batchButton('nz-save-all','حفظ جميع التغييرات',saveAll);
-    const discard=batchButton('nz-discard','إلغاء المعلق',()=>{void discardPending();});
-    const reconcile=batchButton('nz-reconcile','التحقق من سجل الموقع',reconcilePending);
-    const accept=batchButton('nz-reconcile-accept','اعتماد السجل المعروض',acceptReadback);
-    const attendance=document.createElement('select');
-    attendance.setAttribute('aria-label','اختر طالبًا لحفظ حضوره');
-    const single=batchButton('nz-save-attendance','حفظ الحضور',()=>{
-      const vm=getVue(), key=contextKey(vm), entry=queues.get(key)?.get(attendance.value);
-      if(entry?.kind==='saveAttendance'&&!entry.uncertain){
-        return saveOne(vm,key,entry,entry.args).catch(()=>{});
-      }
-    });
+    bar.hidden=true;
     const hint=document.createElement('span');
     hint.className='nz-batchstatus';
     hint.setAttribute('role','status');
-    bar.append(mode,save,discard,reconcile,accept,attendance,single,hint);
-    bar.controls={mode,save,discard,reconcile,accept,attendance,single,hint};
+    const save=batchButton('nz-save-all','حفظ جميع التغييرات',saveAll);
+    const discard=batchButton('nz-discard','إلغاء التغييرات المعلقة',()=>discardPending());
+    const reconcile=batchButton('nz-reconcile','التحقق من سجل الموقع',reconcilePending);
+    const accept=batchButton('nz-reconcile-accept','اعتماد السجل المعروض',acceptReadback);
+    bar.append(hint,save,discard,reconcile,accept);
+    bar.controls={save,discard,reconcile,accept,hint};
     page.append(bar);
     activeBar=bar;
     if(typeof ResizeObserver==='function'){
@@ -905,46 +1041,101 @@ html.nz-v2 .nz-has-search {position:relative;}
     if(activeBar===bar)activeBar=null;
   }
 
-  function renderAttendance(control,entries){
-    const selected=control.value;
-    let index=0;
-    for(const entry of entries){
-      const student=entry.args[0];
-      const name=student.full_name||student.student_name||student.name||student.student?.name||`الطالب ${entry.sid}`;
-      let option=control.options[index++];
-      if(!option){
-        option=document.createElement('option');
-        control.append(option);
-      }
-      if(option.value!==entry.key)option.value=entry.key;
-      setText(option,name);
+  const activityTitles={
+    recitation:'التلاوة',revision:'المراجعة',review:'المراجعة',
+    mastery:'الإتقان',itqan:'الإتقان',memorization:'الحفظ'
+  };
+
+  function individualTitle(entry){
+    switch(entry.kind){
+      case 'saveAttendance': return 'حفظ الحضور الآن';
+      case 'saveOther': return 'حفظ خيارات أخرى الآن';
+      case 'completeLate': return 'حفظ إتمام التأخر الآن';
+      default: return 'حفظ '+(activityTitles[entry.activity]||'الخطة')+' الآن';
     }
-    while(control.options.length>index)control.options[control.options.length-1].remove();
-    if(entries.some(entry=>entry.key===selected))control.value=selected;
   }
 
-  function renderPendingLabels(page,vm,entries){
+  function individualActions(container,vm,key,entries,includeStudent=false){
+    let panel=container.querySelector('.nz-individual-actions');
+    if(!entries.length){
+      panel?.remove();
+      return;
+    }
+    if(!panel){
+      panel=document.createElement('details');
+      panel.className='nz-individual-actions';
+      panel.setAttribute('data-nz-no-glass','');
+      const summary=document.createElement('summary');
+      summary.className='nz-individual-summary';
+      summary.textContent='الحفظ الفردي الفوري';
+      panel.append(summary);
+      panel.actions=new Map();
+      container.append(panel);
+    }
+    for(const [entry,button] of panel.actions){
+      if(entries.includes(entry))continue;
+      button.remove();
+      panel.actions.delete(entry);
+    }
+    for(const entry of entries){
+      let button=panel.actions.get(entry);
+      if(!button){
+        const student=entry.args[0];
+        const name=student.full_name||student.student_name||student.name||student.student?.name;
+        const title=individualTitle(entry);
+        button=batchButton('nz-save-one'+(entry.kind==='saveAttendance'?' nz-save-attendance':''),
+          includeStudent&&name?title+' · '+name:title,()=>saveOne(vm,key,entry));
+        panel.actions.set(entry,button);
+        panel.append(button);
+      }
+      button.disabled=busy;
+    }
+  }
+
+  function renderStudentControls(page,vm,key,entries){
     const byStudent=new Map();
     for(const entry of entries){
-      if(entry.sid!==null)byStudent.set(entry.sid,!!entry.uncertain||!!byStudent.get(entry.sid));
+      const bucket=byStudent.get(entry.sid)||[];
+      bucket.push(entry);
+      byStudent.set(entry.sid,bucket);
     }
+    const bound=new Set();
     const cards=[...page.querySelectorAll('.epf-student')];
     const students=vm.filteredStudents||[];
     cards.forEach((card,index)=>{
-      const sid=identifier(card.dataset.studentId??card.__vue__?.student?.student_id??
-        (students.length===cards.length?students[index]?.student_id:null));
+      const exact=cardIdentifier(card);
+      const guessed=students.length===cards.length?identifier(students[index]?.student_id):null;
+      const studentEntries=byStudent.get(exact??guessed)||[];
       let label=card.querySelector('.nz-pending');
-      if(!byStudent.has(sid)){
-        label?.remove();
-        return;
+      if(!studentEntries.length)label?.remove();
+      else{
+        if(!label){
+          label=document.createElement('span');
+          label.className='nz-pending';
+          (card.querySelector('.epf-student__id')||card).append(label);
+        }
+        setText(label,studentEntries.some(entry=>entry.uncertain)?'يتطلب التحقق':'قيد الانتظار');
       }
-      if(!label){
-        label=document.createElement('span');
-        label.className='nz-pending';
-        (card.querySelector('.epf-student__id')||card).append(label);
-      }
-      setText(label,byStudent.get(sid)?'يتطلب التحقق':'قيد الانتظار');
+      const linked=exact===null?[]:studentEntries.filter(entry=>!entry.uncertain);
+      for(const entry of linked)bound.add(entry);
+      individualActions(card,vm,key,linked);
     });
+    const unbound=entries.filter(entry=>!entry.uncertain&&!bound.has(entry));
+    let fallback=[...page.children].find(element=>element.dataset.nzIndividualFallback==='1');
+    if(!fallback&&unbound.length){
+      fallback=document.createElement('div');
+      fallback.dataset.nzIndividualFallback='1';
+      page.append(fallback);
+    }
+    if(fallback){
+      if(unbound.length)individualActions(fallback,vm,key,unbound,true);
+      else fallback.remove();
+    }
+  }
+
+  function updateBarVisibility(bar){
+    bar.hidden=!bar.hasStatus||popup();
+    bar.parentElement?.classList.toggle('nz-has-batch',!bar.hidden);
   }
 
   function renderBatch(){
@@ -957,32 +1148,28 @@ html.nz-v2 .nz-has-search {position:relative;}
     const ok=install(vm,key)&&!!key;
     if(bar&&bar.parentElement!==page){removeBar(bar);bar=null;}
     if(!bar)bar=makeBar(page);
+    pruneReverted(vm,key);
     const entries=[...queues.get(key)?.values()||[]];
     const uncertain=entries.some(entry=>entry.uncertain);
     const reviewed=entries.some(entry=>entry.uncertain&&entry.reviewedVersion===installed.get(vm)?.readVersion);
     const other=totalPending()-entries.length;
-    const {mode,save,discard,reconcile,accept,attendance,single,hint}=bar.controls;
-    mode.disabled=!ok||busy;
-    mode.setAttribute('aria-pressed',String(!!key&&stagingKey===key));
-    setText(mode,key&&stagingKey===key?'إنهاء التجهيز الجماعي':'تجهيز للحفظ الجماعي');
-    setText(save,`حفظ جميع التغييرات (${entries.length})`);
-    save.disabled=!ok||busy||!entries.length||uncertain;
-    discard.disabled=busy||!entries.length||!!other||uncertain;
+    const {save,discard,reconcile,accept,hint}=bar.controls;
+    save.hidden=discard.hidden=!entries.length;
+    save.disabled=!ok||busy||uncertain;
+    discard.disabled=busy||!!other||uncertain;
     reconcile.hidden=!uncertain;
     reconcile.disabled=busy;
     accept.hidden=!reviewed;
     accept.disabled=busy;
-    const attendanceEntries=entries.filter(entry=>entry.kind==='saveAttendance'&&!entry.uncertain);
-    renderAttendance(attendance,attendanceEntries);
-    attendance.hidden=single.hidden=!attendanceEntries.length||stagingKey===key;
-    attendance.disabled=single.disabled=busy;
-    setText(hint,busy?'جارٍ الاتصال بسجل الموقع…':
-      !ok?(installed.has(vm)?'تعذر تأكيد سياق الجلسة. استعد الجلسة قبل الحفظ.':
-        'الحفظ في الموقع متاح. تعذر التحقق من سياق التجهيز الجماعي.'):
-      batchStatus||(other?'توجد مسودات في سياق آخر.':''));
-    bar.hidden=popup();
-    page.classList.add('nz-has-batch');
-    renderPendingLabels(page,vm,entries);
+    const count=entries.length?'التغييرات المعلقة: '+entries.length:'';
+    const status=busy?'جارٍ الاتصال بسجل الموقع…':
+      !ok&&installed.has(vm)?'تعذر تأكيد سياق الجلسة. استعد الجلسة قبل الحفظ.':
+      batchStatus||(other?'توجد مسودات في سياق آخر.':'');
+    const message=[count,status].filter(Boolean).join(' · ');
+    setText(hint,message);
+    bar.hasStatus=!!message;
+    updateBarVisibility(bar);
+    renderStudentControls(page,vm,key,entries);
   }
 
   function blockWhileSaving(event){
@@ -996,6 +1183,11 @@ html.nz-v2 .nz-has-search {position:relative;}
 
   document.addEventListener('beforeinput',blockWhileSaving,true);
   document.addEventListener('submit',blockWhileSaving,true);
+  for(const type of ['input','change']){
+    document.addEventListener(type,event=>{
+      if(event.target.closest?.('.epf-page'))scheduleBatch();
+    },true);
+  }
   document.addEventListener('click',event=>{
     if(blockWhileSaving(event))return;
     const target=event.target;
@@ -1026,7 +1218,7 @@ html.nz-v2 .nz-has-search {position:relative;}
       target.classList?.contains('v-menu__content')||target.classList?.contains('v-dialog__content')||
       target.classList?.contains('v-navigation-drawer'))){
       const bar=document.getElementById('nz-batchbar');
-      if(bar)bar.hidden=popup();
+      if(bar)updateBarVisibility(bar);
     }
   });
   popupObserver.observe(document.body||root,{subtree:true,attributes:true,
@@ -1036,30 +1228,64 @@ html.nz-v2 .nz-has-search {position:relative;}
     if(totalPending()||busy){event.preventDefault();event.returnValue='';}
   });
 
+  window.addEventListener('touchmove',()=>scrollIntent++,{passive:true});
+  window.addEventListener('wheel',()=>scrollIntent++,{passive:true});
+
+  function cardIdentifier(card){
+    return identifier(card.dataset.studentId??card.__vue__?.student?.student_id);
+  }
+
   function position(){
-    const vm=getVue();
-    return {path:location.pathname,plan:identifier(vm?.planId),date:identifier(vm?.selectedDate),y:window.scrollY};
+    const vm=getVue(), page=document.querySelector('.epf-page');
+    let row=null;
+    for(const card of page?.querySelectorAll('.epf-student')||[]){
+      const sid=cardIdentifier(card);
+      const bounds=card.getBoundingClientRect();
+      if(sid!==null&&bounds.bottom>0&&bounds.top<window.innerHeight){
+        row={sid,top:bounds.top};
+        break;
+      }
+    }
+    return {path:location.pathname,plan:identifier(vm?.planId),date:identifier(vm?.selectedDate),
+      group:groupIdentifier(vm,account()),y:window.scrollY,row,scrollDocument,scrollIntent};
   }
 
   function restore(pos){
     restoreScroll?.();
-    if(!pos||pos.path!==location.pathname||!Number.isFinite(pos.y))return;
-    let tries=0;
+    if(!pos||pos.path!==location.pathname||!Number.isFinite(pos.y)||
+      (pos.scrollDocument===scrollDocument&&pos.scrollIntent!==scrollIntent))return;
+    let tries=0, timer=null;
     function stop(){
-      clearInterval(timer);
+      if(timer!==null)clearInterval(timer);
       window.removeEventListener('touchstart',stop);
+      window.removeEventListener('wheel',stop);
       restoreScroll=null;
     }
-    const timer=setInterval(()=>{
-      if(location.pathname!==pos.path||++tries>20){stop();return;}
+    function tick(){
+      if(location.pathname!==pos.path){stop();return true;}
       const vm=getVue();
-      if(pos.plan===identifier(vm?.planId)&&pos.date===identifier(vm?.selectedDate)){
-        window.scrollTo(0,pos.y);
+      const sameScope=pos.plan===identifier(vm?.planId)&&pos.date===identifier(vm?.selectedDate)&&
+        pos.group===groupIdentifier(vm,account());
+      if(sameScope){
+        let y=pos.y;
+        if(pos.row){
+          const cards=document.querySelector('.epf-page')?.querySelectorAll('.epf-student')||[];
+          const card=[...cards].find(item=>cardIdentifier(item)===pos.row.sid);
+          if(!card&&tries<6)return false;
+          if(card)y=window.scrollY+card.getBoundingClientRect().top-pos.row.top;
+        }
+        if(Number.isFinite(y)&&Math.abs(window.scrollY-y)>1)window.scrollTo(0,y);
         stop();
+        return true;
       }
-    },150);
+      if(tries>=20){stop();return true;}
+      return false;
+    }
+    if(tick())return;
+    timer=setInterval(()=>{tries++;tick();},100);
     restoreScroll=stop;
     window.addEventListener('touchstart',stop,{once:true,passive:true});
+    window.addEventListener('wheel',stop,{once:true,passive:true});
   }
 
   function accountInfo(){
@@ -1080,7 +1306,7 @@ html.nz-v2 .nz-has-search {position:relative;}
     form?.querySelector('input[type=text],input[type=email],input[type=tel]')?.setAttribute('autocomplete','username');
   }
 
-  window.__nazemUI={apply,position,restore,pendingCount:()=>totalPending()+(busy?1:0),discardPending,accountInfo,glassActive:()=>false};
+  window.__nazemUI={apply,position,restore,pendingCount:()=>totalPending(),isSaving:()=>busy,discardPending,refreshPreservingDrafts,accountInfo,glassActive:()=>false};
   apply(prefs);
   loginHints();
 })();

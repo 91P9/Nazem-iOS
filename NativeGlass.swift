@@ -45,7 +45,9 @@ import WebKit
               let width = body["width"] as? Double, let height = body["height"] as? Double,
               width.isFinite, height.isFinite, width > 0, height > 0,
               (0...width).contains(x), (0...height).contains(y) else { return }
-        let position = CGPoint(x: CGFloat(x / width) * web.bounds.width, y: CGFloat(y / height) * web.bounds.height)
+        // The keyboard may make the visual viewport shorter without scaling it.
+        let scale = web.bounds.width / CGFloat(width)
+        let position = CGPoint(x: CGFloat(x) * scale, y: CGFloat(y) * scale)
         host.receiveCandidate(token: token, position: position)
     }
 }
@@ -139,6 +141,9 @@ struct NativeGlassSurface: UIViewRepresentable {
     private var hovered: Int?
     private var presentationSize: CGSize?
     private var lastTouch = CGPoint.zero
+    private var firstTouch = CGPoint.zero
+    private var pressChoice: Int?
+    private var hasDragged = false
     private var scrollClock: CADisplayLink?
     private var lastFrameTime: CFTimeInterval?
     private var webWasScrollable: Bool?
@@ -165,6 +170,7 @@ struct NativeGlassSurface: UIViewRepresentable {
         let recognizer = UILongPressGestureRecognizer(target: self, action: #selector(longPressed(_:)))
         recognizer.minimumPressDuration = 0.25
         recognizer.allowableMovement = 13
+        recognizer.numberOfTouchesRequired = 1
         recognizer.cancelsTouchesInView = true
         recognizer.delaysTouchesBegan = false
         recognizer.delaysTouchesEnded = false
@@ -221,11 +227,26 @@ struct NativeGlassSurface: UIViewRepresentable {
     }
 
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === press else { return super.gestureRecognizerShouldBegin(gestureRecognizer) }
         guard active, !UIAccessibility.isVoiceOverRunning, isTrustedPage, token == nil,
-              let candidate, let web = webView, web.scrollView.panGestureRecognizer.state == .possible,
+              let candidate, let web = webView,
               ProcessInfo.processInfo.systemUptime - candidate.time <= 0.8 else { return false }
+        let pan = web.scrollView.panGestureRecognizer.state
+        guard pan == .possible || pan == .failed else { return false }
         let point = gestureRecognizer.location(in: web)
         return hypot(point.x - candidate.position.x, point.y - candidate.position.y) <= 24
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === press, let scrollView = webView?.scrollView else { return false }
+        // WebKit's contact recognizer must not force a second press. Native
+        // pan/pinch still win over a moving hold, and a tap cannot fire
+        // alongside a recognized hold when the finger lifts.
+        return other !== scrollView.panGestureRecognizer &&
+            other !== scrollView.pinchGestureRecognizer &&
+            !(other is UITapGestureRecognizer) &&
+            !(other is UILongPressGestureRecognizer)
     }
 
     @objc private func longPressed(_ recognizer: UILongPressGestureRecognizer) {
@@ -236,19 +257,25 @@ struct NativeGlassSurface: UIViewRepresentable {
         case .began:
             guard let candidate else { return }
             token = candidate.token
+            firstTouch = finger
             resetCandidate()
             invoke("begin", token: candidate.token) { [weak self] value in
                 self?.receiveMenu(value, token: candidate.token, attempt: 0)
             }
         case .changed:
+            if hypot(finger.x - firstTouch.x, finger.y - firstTouch.y) > 4 { hasDragged = true }
             updateHovered(at: finger)
             updateEdgeClock()
         case .ended:
-            if let token, let index = index(at: finger), let web = webView {
+            let movedOnRelease = hypot(finger.x - firstTouch.x, finger.y - firstTouch.y) > 4
+            if let token, let index = index(at: finger),
+               (hasDragged || movedOnRelease || index == pressChoice), let web = webView {
                 Self.invoke(on: web, "choose", token: token, choice: options[index].id) { [weak web] outcome in
                     if outcome as? Bool != true, let web { Self.invoke(on: web, "dismiss", token: token) }
                 }
                 clear(animated: true)
+            } else if panel == nil, token != nil {
+                restoreOriginal()
             } else {
                 cancelInteraction(animated: true)
             }
@@ -276,9 +303,9 @@ struct NativeGlassSurface: UIViewRepresentable {
 
     private func receiveMenu(_ value: Any?, token: String, attempt: Int) {
         guard self.token == token else { return }
-        guard let info = value as? [String: Any] else { cancelInteraction(); return }
-        if info["reason"] as? String == "await-menu", attempt < 5 {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.09) { [weak self] in
+        guard let info = value as? [String: Any] else { restoreOriginal(); return }
+        if info["reason"] as? String == "await-menu", attempt < 14 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.035) { [weak self] in
                 guard let self, self.token == token else { return }
                 self.invoke("scan", token: token) { [weak self] response in
                     self?.receiveMenu(response, token: token, attempt: attempt + 1)
@@ -287,7 +314,7 @@ struct NativeGlassSurface: UIViewRepresentable {
             return
         }
         guard info["reason"] as? String == "ready", let items = info["items"] as? [[String: Any]] else {
-            cancelInteraction()
+            restoreOriginal()
             return
         }
         let choices = items.compactMap { item -> Choice? in
@@ -295,13 +322,19 @@ struct NativeGlassSurface: UIViewRepresentable {
             return Choice(id: id, label: label, disabled: item["disabled"] as? Bool == true,
                           committed: item["committed"] as? Bool == true)
         }
-        guard !choices.isEmpty else { cancelInteraction(); return }
-        show(choices, horizontal: info["axis"] as? String == "horizontal",
-             rtl: info["rtl"] as? Bool == true, initial: info["initial"] as? Int)
-        if panel == nil { cancelInteraction(); return }
+        let available = bounds.inset(by: safeAreaInsets)
+        guard choices.contains(where: { !$0.disabled }), available.width > 120, available.height > 150 else {
+            restoreOriginal()
+            return
+        }
+        // Hide a popup only after the bridge can prove ownership, then show
+        // the native panel. This avoids showing both versions at once.
         invoke("present", token: token) { [weak self] outcome in
-            guard let self, self.token == token, outcome as? Bool != true else { return }
-            self.cancelInteraction()
+            guard let self, self.token == token else { return }
+            guard outcome as? Bool == true else { self.restoreOriginal(); return }
+            self.show(choices, horizontal: info["axis"] as? String == "horizontal",
+                      rtl: info["rtl"] as? Bool == true, initial: info["initial"] as? Int)
+            if self.panel == nil { self.restoreOriginal() }
         }
     }
 
@@ -316,9 +349,18 @@ struct NativeGlassSurface: UIViewRepresentable {
                                   itemWidth: itemWidth, viewportWidth: width)
         let height = horizontal ? rowHeight + 16 :
             min(CGFloat(items.count) * rowHeight + 12, min(available.height * 0.61, 430))
-        let x = max(available.minX + 10, min(available.maxX - width - 10, lastTouch.x - width / 2))
         let below = lastTouch.y + 22
-        let y = below + height < available.maxY - 12 ? below : max(available.minY + 12, lastTouch.y - height - 16)
+        let anchor = initial ?? -1
+        let hasAnchor = items.indices.contains(anchor)
+        let anchorFrame = hasAnchor ? sizing.frame(at: sizing.visualIndex(anchor, count: items.count)) : .zero
+        let desiredX = lastTouch.x - (horizontal && hasAnchor ? min(width / 2, anchorFrame.midX) : width / 2)
+        let x = max(available.minX + 10, min(available.maxX - width - 10, desiredX))
+        let y: CGFloat
+        if horizontal || hasAnchor {
+            y = max(available.minY + 12, min(available.maxY - height - 12, lastTouch.y - height / 2))
+        } else {
+            y = below + height < available.maxY - 12 ? below : max(available.minY + 12, lastTouch.y - height - 16)
+        }
         let background = UIView(frame: CGRect(x: x, y: y, width: width, height: height))
         background.layer.cornerRadius = 25
         background.clipsToBounds = true
@@ -344,6 +386,7 @@ struct NativeGlassSurface: UIViewRepresentable {
         }
 
         let list = UIScrollView(frame: content.bounds)
+        list.contentInsetAdjustmentBehavior = .never
         list.isUserInteractionEnabled = false
         list.showsHorizontalScrollIndicator = false
         list.showsVerticalScrollIndicator = false
@@ -373,11 +416,10 @@ struct NativeGlassSurface: UIViewRepresentable {
         panel = background
         scroller = list
         lens = selection
-        let anchor = initial ?? -1
-        if items.indices.contains(anchor) {
-            let frame = sizing.frame(at: sizing.visualIndex(anchor, count: items.count))
-            if horizontal { list.contentOffset.x = max(0, min(maxOffset(in: list), frame.midX - width / 2)) }
-            else { list.contentOffset.y = max(0, min(maxOffset(in: list), frame.midY - height / 2)) }
+        pressChoice = hasAnchor ? anchor : nil
+        if hasAnchor {
+            if horizontal { list.contentOffset.x = max(0, min(maxOffset(in: list), anchorFrame.midX - (lastTouch.x - x))) }
+            else { list.contentOffset.y = max(0, min(maxOffset(in: list), anchorFrame.midY - (lastTouch.y - y))) }
         } else if sizing.reversed {
             list.contentOffset.x = maxOffset(in: list)
         }
@@ -386,6 +428,8 @@ struct NativeGlassSurface: UIViewRepresentable {
         webWasScrollable = webView?.scrollView.isScrollEnabled
         webView?.scrollView.isScrollEnabled = false
         feedback.prepare()
+        updateHovered(at: lastTouch)
+        updateEdgeClock()
         if !UIAccessibility.isReduceMotionEnabled {
             background.alpha = 0
             background.transform = CGAffineTransform(scaleX: 0.97, y: 0.97)
@@ -435,7 +479,7 @@ struct NativeGlassSurface: UIViewRepresentable {
     }
 
     private func edgeVelocity() -> CGFloat {
-        guard let panel, let list = scroller, let layout, maxOffset(in: list) > 0 else { return 0 }
+        guard hasDragged, let panel, let list = scroller, let layout, maxOffset(in: list) > 0 else { return 0 }
         let local = panel.convert(lastTouch, from: self)
         guard panel.bounds.contains(local) else { return 0 }
         let position = layout.horizontal ? local.x : local.y
@@ -474,19 +518,21 @@ struct NativeGlassSurface: UIViewRepresentable {
         updateEdgeClock()
     }
 
-    private func index(at finger: CGPoint) -> Int? {
+    private func index(at finger: CGPoint, strict: Bool = true) -> Int? {
         guard let panel, let list = scroller, let layout else { return nil }
         let local = panel.convert(finger, from: self)
         guard panel.bounds.contains(local) else { return nil }
         let point = CGPoint(x: local.x + list.contentOffset.x, y: local.y + list.contentOffset.y)
         let visual = layout.position(layout.horizontal ? point.x : point.y)
-        guard options.indices.contains(visual), layout.frame(at: visual).contains(point) else { return nil }
+        guard options.indices.contains(visual) else { return nil }
+        if strict && !layout.frame(at: visual).contains(point) { return nil }
         let index = layout.visualIndex(visual, count: options.count)
         return options[index].disabled ? nil : index
     }
 
     private func updateHovered(at finger: CGPoint) {
-        let index = index(at: finger)
+        let hit = index(at: finger, strict: false)
+        let index = hasDragged || hit == pressChoice ? hit : nil
         guard index != hovered else { return }
         hovered = index
         guard let index, let lens, let layout else { lens?.alpha = 0; return }
@@ -505,6 +551,11 @@ struct NativeGlassSurface: UIViewRepresentable {
         clear(animated: animated)
     }
 
+    private func restoreOriginal() {
+        if let token { invoke("fallback", token: token) }
+        clear(animated: false)
+    }
+
     private func clear(animated: Bool) {
         resetCandidate()
         token = nil
@@ -521,6 +572,8 @@ struct NativeGlassSurface: UIViewRepresentable {
         rows.removeAll()
         options.removeAll()
         hovered = nil
+        pressChoice = nil
+        hasDragged = false
         layout = nil
         guard let previous else { return }
         if animated && !UIAccessibility.isReduceMotionEnabled {

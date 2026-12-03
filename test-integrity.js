@@ -1,0 +1,43 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const read = name => fs.readFileSync(path.join(__dirname, name), 'utf8');
+const main = read('Main.swift');
+const native = read('NativeGlass.swift');
+const ui = read('nazem-ui.js');
+const bridge = read('native-glass-bridge.js');
+const plist = read('Info.plist');
+const build = read('build.sh');
+const workflow = read('.github/workflows/build-nazem-3.2-updated.yml');
+
+assert.deepEqual([...main.matchAll(/Palette\(id:"([^"]+)"/g)].map(match => match[1]), ['original', 'sand', 'night']);
+assert.match(main, /if #available\(iOS 26\.0, \*\)[\s\S]+\.glassEffect\(/);
+assert.match(native, /if #available\(iOS 26\.0, \*\)[\s\S]+UIGlassContainerEffect\(\)/);
+assert.match(native, /UIGlassEffect\(\)/);
+assert.match(native, /dismantleUIView[\s\S]+view\.detach\(\)/);
+assert.match(native, /case \.ended:[\s\S]{0,400}index\(at: finger\)/);
+assert.match(native, /override func gestureRecognizerShouldBegin/);
+assert.match(native, /link\.targetTimestamp/);
+assert.match(main, /websiteDataStore = WKWebsiteDataStore\(forIdentifier:profile\.id\)/);
+assert.match(main, /object\(forInfoDictionaryKey: "CFBundleShortVersionString"\)/);
+assert.match(main, /البقاء للحفظ/);
+assert.match(main, /إدارة الحسابات/);
+assert.match(ui, /html\.nz-v2 \[data-nz-glass-holding\]/);
+assert.doesNotMatch(ui, /html\.nz-v2\.nz-glass-holding/);
+assert.match(ui, /window\.__nazemUI\s*=/);
+assert.match(bridge, /window\.__nazemNative\s*=/);
+assert.match(plist, /<key>CFBundleShortVersionString<\/key>\s*<string>3\.2<\/string>/);
+assert.match(plist, /<key>CFBundleVersion<\/key>\s*<string>32<\/string>/);
+assert.match(plist, /<key>CFBundleIdentifier<\/key>\s*<string>com\.nazemviewer\.qa32<\/string>/);
+assert.match(build, /-target arm64-apple-ios17\.0/);
+assert.match(main, /ignoresViewportScaleLimits = false/);
+assert.match(main, /pinchGestureRecognizer\?\.isEnabled = false/);
+assert.match(main, /nz\.theme\.followsSystem/);
+assert.match(workflow, /macos-26-intel/);
+assert.match(workflow, /bash build\.sh/);
+assert.ok(Buffer.byteLength(workflow) < 500_000);
+assert.doesNotMatch(workflow, /NAZEM_PAYLOAD/);
+console.log('PASS: static native Glass, release handling, package identity and bridge integration checks');

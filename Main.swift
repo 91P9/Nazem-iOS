@@ -23,6 +23,10 @@ extension UIColor {
 }
 @MainActor final class Preferences: ObservableObject {
     @Published var theme = "original" { didSet { UserDefaults.standard.set(theme,forKey:"nz.theme") } }
+    @Published var followsSystem = UserDefaults.standard.bool(forKey: "nz.theme.followsSystem") {
+        didSet { UserDefaults.standard.set(followsSystem, forKey: "nz.theme.followsSystem") }
+    }
+    @Published var systemIsDark = false
     @Published var normalScale = UserDefaults.standard.object(forKey:"nz.scale.normal") as? Double ?? (UserDefaults.standard.object(forKey:"nz.scale") as? Double ?? 1) { didSet { UserDefaults.standard.set(normalScale,forKey:"nz.scale.normal") } }
     @Published var desktopScale = UserDefaults.standard.object(forKey:"nz.scale.desktop") as? Double ?? 1 { didSet { UserDefaults.standard.set(desktopScale,forKey:"nz.scale.desktop") } }
     var scale: Double { desktop ? desktopScale : normalScale }
@@ -31,16 +35,25 @@ extension UIColor {
     @Published var desktop = UserDefaults.standard.bool(forKey:"nz.desktop") { didSet { UserDefaults.standard.set(desktop,forKey:"nz.desktop") } }
     @Published var keyboard = UserDefaults.standard.object(forKey:"nz.keyboard") as? Bool ?? true { didSet { UserDefaults.standard.set(keyboard,forKey:"nz.keyboard") } }
     @Published var profiles: [Profile] = (try? JSONDecoder().decode([Profile].self,from:UserDefaults.standard.data(forKey:"nz.profiles") ?? Data())) ?? [] { didSet { UserDefaults.standard.set(try? JSONEncoder().encode(profiles),forKey:"nz.profiles") } }
-    var palette: Palette { Palette.all.first(where:{$0.id == theme}) ?? Palette.all[0] }
+    var palette: Palette {
+        let resolved = followsSystem ? (systemIsDark ? "night" : "original") : theme
+        return Palette.all.first { $0.id == resolved } ?? Palette.all[0]
+    }
 
     init() {
         let defaults = UserDefaults.standard
         guard let savedTheme = defaults.string(forKey: "nz.theme") else { return }
+        if ["auto", "automatic", "system"].contains(savedTheme) {
+            followsSystem = true
+            defaults.set(true, forKey: "nz.theme.followsSystem")
+            defaults.set(theme, forKey: "nz.theme")
+            return
+        }
         theme = Palette.all.contains(where: { $0.id == savedTheme }) ? savedTheme : "original"
         if theme != savedTheme { defaults.set(theme, forKey: "nz.theme") }
     }
 
-    func reset() { theme="original"; normalScale=1; desktopScale=1; opacity=0.35; desktop=false; keyboard=true }
+    func reset() { theme="original"; followsSystem=false; normalScale=1; desktopScale=1; opacity=0.35; desktop=false; keyboard=true }
 }
 
 enum PendingChanges {
@@ -74,13 +87,36 @@ enum PendingChanges {
         relay.install(on: c.userContentController)
         glassTouchRelay = relay
         c.websiteDataStore = WKWebsiteDataStore(forIdentifier:profile.id)
-        c.ignoresViewportScaleLimits = true
+        c.ignoresViewportScaleLimits = false
+        let fixedViewport = """
+        (() => {
+          if (location.origin !== 'https://nazem-plus.com') return;
+          const fix = () => {
+            const head = document.head;
+            if (!head) return;
+            const viewport = head.querySelector('meta[name="viewport"]') || document.createElement('meta');
+            if (!viewport.isConnected) {
+              viewport.name = 'viewport';
+              viewport.content = 'width=device-width, initial-scale=1, viewport-fit=cover';
+              head.append(viewport);
+            }
+            const options = viewport.content.split(',').map(value => value.trim())
+              .filter(value => /^(viewport-fit|interactive-widget)\\s*=/i.test(value));
+            const fixed = ['width=device-width', 'initial-scale=1', 'minimum-scale=1',
+              'maximum-scale=1', 'user-scalable=no', ...options].join(', ');
+            if (viewport.content !== fixed) viewport.content = fixed;
+          };
+          if (document.head) fix();
+          else document.addEventListener('DOMContentLoaded', fix, {once: true});
+        })();
+        """
+        c.userContentController.addUserScript(WKUserScript(source: fixedViewport, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         if let u=Bundle.main.url(forResource:"nazem-ui",withExtension:"js"),let js=try? String(contentsOf:u,encoding:.utf8) {
             let initializeProfile = "\nwindow.__nazemUI?.apply({profileId: '\(profile.id.uuidString)'});"
             c.userContentController.addUserScript(WKUserScript(source:js+initializeProfile,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
         }
         if let u=Bundle.main.url(forResource:"native-glass-bridge",withExtension:"js"),let js=try? String(contentsOf:u,encoding:.utf8) {
-            c.userContentController.addUserScript(WKUserScript(source:js,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
+            c.userContentController.addUserScript(WKUserScript(source:js,injectionTime:.atDocumentStart,forMainFrameOnly:true))
         }
         web=WKWebView(frame:.zero,configuration:c)
         super.init()
@@ -88,6 +124,8 @@ enum PendingChanges {
         web.allowsBackForwardNavigationGestures=false
         web.allowsLinkPreview=false
         web.scrollView.contentInsetAdjustmentBehavior = .never
+        web.scrollView.pinchGestureRecognizer?.isEnabled = false
+        web.scrollView.bouncesZoom = false
         web.scrollView.alwaysBounceHorizontal=false
         web.scrollView.showsHorizontalScrollIndicator=false
         web.scrollView.isDirectionalLockEnabled=true
@@ -163,14 +201,18 @@ enum PendingChanges {
             return
         }
         let generation = navigationGeneration
-        web.evaluateJavaScript("window.__nazemUI?.pendingCount()") { [weak self] value, _ in
+        let pendingState = """
+        window.__nazemUI ? { count: window.__nazemUI.pendingCount(), saving: window.__nazemUI.isSaving() } : null
+        """
+        web.evaluateJavaScript(pendingState) { [weak self] value, _ in
             guard let self, self.navigationGeneration == generation else {
                 completion(.unavailable)
                 return
             }
-            if self.isSitePage, let count = value as? Int, count >= 0 {
+            if self.isSitePage, let state = value as? [String: Any],
+               let count = state["count"] as? Int, count >= 0, let saving = state["saving"] as? Bool {
                 self.pending = count
-                completion(count == 0 ? .none : .present)
+                completion(count > 0 ? .present : (saving ? .unavailable : .none))
             } else {
                 completion(self.error != nil && self.pending == 0 ? .none : .unavailable)
             }
@@ -201,7 +243,23 @@ enum PendingChanges {
         }
     }
 
+    func preservePending(forRefresh: Bool, completion: @escaping (Bool) -> Void) {
+        guard isSitePage, !lostWebContext else { completion(false); return }
+        let generation = navigationGeneration
+        let operation = forRefresh
+            ? "return (await window.__nazemUI?.refreshPreservingDrafts()) === true"
+            : "return window.__nazemUI?.isSaving() === false"
+        web.callAsyncJavaScript(operation, arguments: [:], in: nil, in: .page) { [weak self] result in
+            guard let self, self.navigationGeneration == generation, self.isSitePage else {
+                completion(false)
+                return
+            }
+            completion((try? result.get()) as? Bool == true)
+        }
+    }
+
     func goBackOne(_ completion: @escaping () -> Void) {
+        guard !web.isLoading else { completion(); return }
         if web.canGoBack {
             web.goBack()
             completion()
@@ -215,6 +273,7 @@ enum PendingChanges {
     }
 
     func reload(_ completion: @escaping () -> Void) {
+        guard !web.isLoading else { completion(); return }
         guard isSitePage, !lostWebContext else {
             if web.url == nil { web.load(URLRequest(url: Self.homeURL)) }
             else { web.reload() }
@@ -337,7 +396,14 @@ struct Glass: ViewModifier {
 }
 @main struct NazemApp:App {
     @StateObject private var p=Preferences()
-    var body:some Scene { WindowGroup { MainScreen().environmentObject(p).tint(p.palette.color).preferredColorScheme(p.palette.dark ? .dark : .light) } }
+    var body: some Scene {
+        WindowGroup {
+            MainScreen()
+                .environmentObject(p)
+                .tint(p.palette.color)
+                .preferredColorScheme(p.followsSystem ? nil : (p.palette.dark ? .dark : .light))
+        }
+    }
 }
 
 private enum BrowserAction {
@@ -348,6 +414,14 @@ private enum BrowserAction {
         case .accounts, .switchAccount: return "تغيير الحساب دون حفظ"
         case .reload: return "تأكيد التحديث دون حفظ"
         case .back: return "الرجوع دون حفظ"
+        }
+    }
+
+    var preserveTitle: String? {
+        switch self {
+        case .accounts, .switchAccount: return "متابعة مع إبقاء المسودات"
+        case .reload: return "تحديث السجل مع إبقاء المسودات"
+        case .back: return nil
         }
     }
 }
@@ -361,6 +435,7 @@ private struct BrowserTransition {
 struct MainScreen:View {
     @EnvironmentObject var p:Preferences
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorScheme) private var colorScheme
     @State private var profile:Profile?
     @State private var browser:Browser?
     @State private var browsers:[UUID:Browser]=[:]
@@ -369,13 +444,13 @@ struct MainScreen:View {
     @State private var showSettings=false
     @State private var transition: BrowserTransition?
     @State private var showConfirmation = false
-    @State private var discarding = false
+    @State private var resolvingDrafts = false
     @State private var transitionError = ""
     @State private var showTransitionError = false
     var body: some View {
         transitionConfirmation
             .onChange(of: showConfirmation) { presented in
-                if !presented, !discarding, let transition { finish(transition) }
+                if !presented, !resolvingDrafts, let transition { finish(transition) }
             }
             .alert("تعذر المتابعة", isPresented: $showTransitionError) {
                 Button("البقاء للتحقق", role: .cancel) {}
@@ -388,6 +463,9 @@ struct MainScreen:View {
         observedSettings
             .confirmationDialog("تغييرات غير محفوظة", isPresented: $showConfirmation,
                                 titleVisibility: .visible, presenting: transition) { request in
+                if !request.source.lostWebContext, let title = request.action.preserveTitle {
+                    Button(title) { keepDraftsAndContinue(request) }
+                }
                 Button(request.action.discardTitle, role: .destructive) { discardAndContinue(request) }
                 Button("البقاء للحفظ", role: .cancel) { finish(request) }
             } message: { request in
@@ -402,6 +480,10 @@ struct MainScreen:View {
     private var observedSettings: some View {
         presentedContent
             .onChange(of: p.theme) { _ in apply() }
+            .onChange(of: p.followsSystem) { _ in apply() }
+            .onChange(of: colorScheme) { appearance in p.systemIsDark = appearance == .dark }
+            .onChange(of: p.systemIsDark) { _ in if p.followsSystem { apply() } }
+            .onAppear { p.systemIsDark = colorScheme == .dark }
             .onChange(of: p.normalScale) { _ in apply() }
             .onChange(of: p.desktopScale) { _ in apply() }
             .onChange(of: p.opacity) { _ in apply() }
@@ -483,13 +565,31 @@ struct MainScreen:View {
 
     private func discardAndContinue(_ request: BrowserTransition) {
         guard transition?.id == request.id, browser === request.source else { return }
-        discarding = true
+        resolvingDrafts = true
         request.source.discardPending { cleared in
             guard transition?.id == request.id, browser === request.source else { return }
             if cleared { proceed(request) }
             else {
                 finish(request)
                 reportTransitionError("تعذر إلغاء التغييرات المعلقة. راجع حالة الحفظ في الصفحة الحالية.")
+            }
+        }
+    }
+
+    private func keepDraftsAndContinue(_ request: BrowserTransition) {
+        guard transition?.id == request.id, browser === request.source else { return }
+        let needsRefresh: Bool
+        if case .reload = request.action { needsRefresh = true } else { needsRefresh = false }
+        resolvingDrafts = true
+        request.source.preservePending(forRefresh: needsRefresh) { preserved in
+            guard transition?.id == request.id, browser === request.source else { return }
+            if preserved && !needsRefresh {
+                proceed(request)
+            } else {
+                finish(request)
+                if !preserved {
+                    reportTransitionError("تعذر إكمال العملية مع إبقاء المسودات. انتظر انتهاء الحفظ أو راجع السجل ثم حاول مجددًا.")
+                }
             }
         }
     }
@@ -511,7 +611,7 @@ struct MainScreen:View {
     private func finish(_ request: BrowserTransition) {
         guard transition?.id == request.id else { return }
         transition = nil
-        discarding = false
+        resolvingDrafts = false
         showConfirmation = false
     }
 
@@ -568,9 +668,11 @@ struct BrowserScreen:View {
     var body:some View {
         VStack(spacing:0){
             HStack(spacing:8){
-                Button(action:settings){Image(systemName:"gearshape").frame(width:40,height:46)}.accessibilityLabel("الإعدادات")
-                Button(action:reload){Image(systemName:"arrow.clockwise").frame(width:40,height:46)}.accessibilityLabel("تحديث")
-                Button(action:goBack){Image(systemName:"arrow.uturn.backward").frame(width:40,height:46)}.accessibilityLabel("رجوع صفحة")
+                Button(action:settings){Image(systemName:"gearshape").frame(width:44,height:46)}.accessibilityLabel("الإعدادات")
+                Button(action:reload){Image(systemName:"arrow.clockwise").frame(width:44,height:46)}.accessibilityLabel("تحديث")
+                    .disabled(browser.busy)
+                Button(action:goBack){Image(systemName:"arrow.uturn.backward").frame(width:44,height:46)}.accessibilityLabel("رجوع صفحة")
+                    .disabled(browser.busy)
                 Spacer(minLength:0)
                 Menu {
                     ForEach(profiles) { account in
@@ -641,7 +743,13 @@ struct AccountScreen:View {
                                 } label: {
                                     Image(systemName: "ellipsis.circle").font(.title3).frame(width: 36, height: 44)
                                 }.accessibilityLabel("إدارة الحساب")
-                                Image(systemName: selected == a.id ? "checkmark.circle.fill" : "circle").foregroundStyle(p.palette.color)
+                                if current?.id == a.id {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundStyle(p.palette.color)
+                                        .accessibilityLabel("الحساب النشط")
+                                } else {
+                                    Image(systemName: "circle").foregroundStyle(p.palette.color).accessibilityHidden(true)
+                                }
                             }
                             .padding(13)
                             .background {
@@ -653,6 +761,7 @@ struct AccountScreen:View {
                             .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(
                                 highlighted ? p.palette.color : Color.gray.opacity(0.2), lineWidth: highlighted ? 2 : 1))
                             .contentShape(Rectangle())
+                            .accessibilityAddTraits(selected == a.id ? .isSelected : [])
                             .background(GeometryReader{g in Color.clear.preference(key:RowPositions.self,value:[a.id:g.frame(in:.named("accounts"))])})
                             .onTapGesture {
                                 guard heldAccount == nil else { return }
@@ -705,7 +814,26 @@ struct SettingsScreen:View {
     }
     var body:some View {
         NavigationStack{Form{
-            Section("المظهر"){ForEach(Palette.all){a in Button{withAnimation(.easeInOut(duration:0.2)){p.theme=a.id}}label:{HStack{Circle().fill(a.color).frame(width:28,height:28);Text(a.name).foregroundStyle(.primary);Spacer();if p.theme == a.id{Image(systemName:"checkmark.circle.fill")}}}}}
+            Section("المظهر") {
+                Toggle("اتباع مظهر النظام", isOn: $p.followsSystem)
+                ForEach(Palette.all) { palette in
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            p.theme = palette.id
+                            p.followsSystem = false
+                        }
+                    } label: {
+                        HStack {
+                            Circle().fill(palette.color).frame(width: 28, height: 28)
+                            Text(palette.name).foregroundStyle(.primary)
+                            Spacer()
+                            if !p.followsSystem && p.theme == palette.id {
+                                Image(systemName: "checkmark.circle.fill")
+                            }
+                        }
+                    }
+                }
+            }
             Section("حجم العرض"){HStack{Text("الحجم");Spacer();Text("\(Int(p.scale*100))٪").monospacedDigit()};Slider(value:Binding(get:{p.scale},set:{p.setScale($0)}),in:0.5...1.2,step:0.05);Button("استعادة الحجم 100٪"){p.setScale(1)};Toggle("الوضع المكتبي",isOn:$p.desktop);Text("لكل وضع نسبة عرض مستقلة؛ تحجيم الخطوط والبطاقات دون تصغير الصفحة بالكامل.").font(.caption).foregroundStyle(.secondary)}
             Section("التنقل الزجاجي"){HStack{Text("كثافة اللون الزجاجي");Spacer();Text("\(Int(p.opacity*100))٪")};Slider(value:$p.opacity,in:0...1);Label("معاينة",systemImage:"sparkle").frame(maxWidth:.infinity).padding(12).modifier(Glass(opacity:p.opacity,color:p.palette.color))}
             Section("الإدخال"){Toggle("فتح القوائم دون لوحة مفاتيح",isOn:$p.keyboard);Text("يمكن استخدام زر البحث داخل القائمة عند الحاجة.").font(.caption).foregroundStyle(.secondary)}

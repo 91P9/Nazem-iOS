@@ -13,12 +13,19 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
 
       - name: Validate source
         run: |
           node --check nazem-ui.js
           node --check native-glass-bridge.js
           bash -n build.sh
+          for test in test-ui.js test-native.js test-integrity.js test-contrast.js; do
+            node "$test"
+          done
+          python3 -m unittest discover -s tests -p 'test_ipa.py'
 
       - name: Build IPA
         run: bash build.sh

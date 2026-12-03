@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 project_dir="$PWD"
 ipa_name="Nazem-3.2.ipa"
 
-for source in Main.swift NativeGlass.swift Info.plist AppIcon.png nazem-ui.js native-glass-bridge.js; do
+for source in Main.swift NativeGlass.swift Info.plist AppIcon.png nazem-ui.js native-glass-bridge.js verify-ipa.py; do
     if [[ ! -s "$source" ]]; then
         echo "Missing or empty build input: $source" >&2
         exit 1
@@ -74,39 +74,8 @@ fi
     zip -q -r -X "$ipa_name" Payload
 )
 
-python3 - "$build_dir/$ipa_name" <<'PY'
-from pathlib import Path
-import plistlib
-import sys
-import zipfile
-
-bundle = "Payload/Nazem.app/"
-with zipfile.ZipFile(sys.argv[1]) as ipa:
-    failed = ipa.testzip()
-    if failed:
-        sys.exit(f"IPA integrity check failed for {failed}.")
-
-    for resource in ("Nazem", "Info.plist", "Assets.car", "AppIcon.png", "AppIcon60x60@2x.png",
-                     "AppIcon60x60@3x.png", "nazem-ui.js", "native-glass-bridge.js"):
-        if bundle + resource not in ipa.namelist() or ipa.getinfo(bundle + resource).file_size == 0:
-            sys.exit(f"IPA is missing the required nonempty asset {resource}.")
-    for resource in ("AppIcon.png", "nazem-ui.js", "native-glass-bridge.js"):
-        if ipa.read(bundle + resource) != Path(resource).read_bytes():
-            sys.exit(f"Packaged {resource} differs from its source.")
-
-    metadata = plistlib.loads(ipa.read(bundle + "Info.plist"))
-    required = {
-        "CFBundleExecutable": "Nazem",
-        "CFBundleIdentifier": "com.nazemviewer.qa32",
-        "CFBundleShortVersionString": "3.2",
-        "CFBundleVersion": "32",
-        "MinimumOSVersion": "17.0",
-        "UIDeviceFamily": [1],
-    }
-    for key, expected in required.items():
-        if metadata.get(key) != expected:
-            sys.exit(f"IPA has an unexpected {key}.")
-PY
+python3 verify-ipa.py "$build_dir/$ipa_name"
 
 mv -f "$build_dir/$ipa_name" "$project_dir/$ipa_name"
 echo "Validated unsigned QA archive: $ipa_name"
+shasum -a 256 "$ipa_name"
