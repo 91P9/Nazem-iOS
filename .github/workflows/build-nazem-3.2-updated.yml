@@ -1,0 +1,31 @@
+name: Build Nazem 3.2 Updated
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate source
+        run: |
+          node --check nazem-ui.js
+          node --check native-glass-bridge.js
+          bash -n build.sh
+
+      - name: Build IPA
+        run: bash build.sh
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nazem-3.2-Updated-IPA
+          path: Nazem-3.2.ipa
+          if-no-files-found: error
