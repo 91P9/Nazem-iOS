@@ -220,7 +220,7 @@ struct NativeGlassSurface: UIViewRepresentable {
         candidate = nil
     }
 
-    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard active, !UIAccessibility.isVoiceOverRunning, isTrustedPage, token == nil,
               let candidate, let web = webView, web.scrollView.panGestureRecognizer.state == .possible,
               ProcessInfo.processInfo.systemUptime - candidate.time <= 0.8 else { return false }
