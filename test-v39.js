@@ -16,7 +16,7 @@ assert.match(ui,/attendanceCardIndex=new Map|const index=new Map\(\)/);
 assert.match(layout,/v-data-table__mobile-row/);
 assert.match(layout,/v-tabs/);
 assert.match(layout,/nz-circle-mobile/);
-assert.doesNotMatch(layout,/transform:none!important/);
+assert.match(layout,/epf-type-tabs \.v-slide-group__content/);
 assert.match(layout,/nz-circle-start/);
 assert.doesNotMatch(layout,/\.v-slide-group__content[\s\S]{0,100}transition:none!important/);
 console.log('PASS: attendance guards, desktop pageZoom and responsive layout checks');
