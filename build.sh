@@ -3,9 +3,9 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 project_dir="$PWD"
-ipa_name="ناظم 38.ipa"
+ipa_name="ناظم 39.ipa"
 
-for source in Main.swift Info.plist AppIcon.png nazem-ui.js verify-ipa.py; do
+for source in Main.swift Info.plist AppIcon.png nazem-ui.js nazem-v39.js verify-ipa.py; do
     if [[ ! -s "$source" ]]; then
         echo "Missing or empty build input: $source" >&2
         exit 1
@@ -24,14 +24,14 @@ fi
 sdk=$(xcrun --sdk iphoneos --show-sdk-path)
 xcodebuild -version
 
-build_dir=$(mktemp -d "$project_dir/.nazem38-build.XXXXXX")
+build_dir=$(mktemp -d "$project_dir/.nazem39-build.XXXXXX")
 trap 'rm -rf "$build_dir"' EXIT
 bundle_dir="$build_dir/Payload/Nazem.app"
 catalog="$build_dir/IconAssets.xcassets"
 partial_plist="$build_dir/icon-partial.plist"
 mkdir -p "$bundle_dir" "$catalog/AppIcon.appiconset"
 
-cp Info.plist AppIcon.png nazem-ui.js "$bundle_dir/"
+cp Info.plist AppIcon.png nazem-ui.js nazem-v39.js "$bundle_dir/"
 sips -s format png -z 120 120 AppIcon.png --out "$bundle_dir/AppIcon60x60@2x.png" >/dev/null
 sips -s format png -z 180 180 AppIcon.png --out "$bundle_dir/AppIcon60x60@3x.png" >/dev/null
 cp AppIcon.png "$catalog/AppIcon.appiconset/"
