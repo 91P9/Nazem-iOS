@@ -383,8 +383,11 @@ html.nz-v2 .nz-has-search {position:relative;}
   const managedInputs = new WeakMap();
   const searchInput = box => box.querySelector('input:not([type=hidden]):not([disabled]):not([readonly])');
 
-  function enhance() {
-    document.querySelectorAll('.v-autocomplete').forEach(box => {
+  function enhance(scope=document) {
+    const boxes=[];
+    if(scope.matches?.('.v-autocomplete'))boxes.push(scope);
+    boxes.push(...(scope.querySelectorAll?.('.v-autocomplete')||[]));
+    boxes.forEach(box => {
       const input = searchInput(box);
       let button = box.querySelector('.nz-search');
       if (!prefs.keyboard || !input) {
@@ -440,13 +443,35 @@ html.nz-v2 .nz-has-search {position:relative;}
   }
 
   let scheduled = false;
-  new MutationObserver(() => {
+  const pendingAutocompleteBoxes=new Set();
+  let pendingBatchRefresh=false;
+  function containsRelevantNode(node,selector){
+    return node?.nodeType===1&&(node.matches(selector)||!!node.querySelector(selector));
+  }
+  new MutationObserver(records => {
+    for(const record of records){
+      const owner=record.target.nodeType===1?record.target:record.target.parentElement;
+      const box=owner?.closest?.('.v-autocomplete');
+      if(box)pendingAutocompleteBoxes.add(box);
+      for(const node of [...record.addedNodes,...record.removedNodes]){
+        if(node.nodeType!==1)continue;
+        if(node.matches('.v-autocomplete'))pendingAutocompleteBoxes.add(node);
+        for(const child of node.querySelectorAll('.v-autocomplete'))pendingAutocompleteBoxes.add(child);
+        if(containsRelevantNode(node,'.epf-page,.epf-student'))pendingBatchRefresh=true;
+      }
+      if(owner?.matches?.('.epf-page,.epf-student'))pendingBatchRefresh=true;
+    }
+    if(!pendingAutocompleteBoxes.size&&!pendingBatchRefresh)return;
     if (scheduled) return;
     scheduled = true;
     requestAnimationFrame(() => {
       scheduled = false;
-      enhance();
-      scheduleBatch();
+      const boxes=[...pendingAutocompleteBoxes];
+      const batch=pendingBatchRefresh;
+      pendingAutocompleteBoxes.clear();
+      pendingBatchRefresh=false;
+      for(const box of boxes)if(box.isConnected)enhance(box);
+      if(batch)scheduleBatch();
     });
   }).observe(document.body || root, {childList:true, subtree:true});
   if (document.head) {
@@ -463,6 +488,7 @@ html.nz-v2 .nz-has-search {position:relative;}
   const has=(obj,key)=>Object.prototype.hasOwnProperty.call(obj||{},key);
   const copy=value=>JSON.parse(JSON.stringify(value));
   let busy=false, batchStatus='', batchTimer=null, statusTimer=null, restoreScroll=null, activeBar=null;
+  const recentResults=new Map();
   const scrollDocument=Math.random().toString(36);
   let scrollIntent=0;
 
@@ -625,6 +651,7 @@ html.nz-v2 .nz-has-search {position:relative;}
 
   function stage(vm,key,entry){
     if(!entry||!key||busy)return;
+    if(entry.sid!==null)recentResults.get(key)?.delete(entry.sid);
     const existing=queues.get(key)?.get(entry.key);
     clearTimeout(statusTimer);
     if(existing?.uncertain){
@@ -660,12 +687,14 @@ html.nz-v2 .nz-has-search {position:relative;}
   }
 
   function watchLoad(vm,state,args){
-    const key=contextKey(vm), previous=vm.followUp;
+    const key=contextKey(vm);
     const serial=++state.readSerial;
     const request=Promise.resolve(state.load.apply(vm,args)).then(result=>{
-      if(key&&state.readSerial===serial&&active(vm,key)&&result!==false&&
-        !vm.fetchFollowUpApiError?.status&&vm.followUp?.students&&
-        (vm.followUp!==previous||result===true||result?.data?.status===true)){
+      // Some production Vue loaders mutate followUp in place and resolve with
+      // undefined. Treat a completed, non-error read as authoritative in that
+      // case too; requiring a new object identity left the UI stale after saves.
+      if(key&&state.readSerial===serial&&active(vm,key)&&result!==false&&result?.data?.status!==false&&
+        !vm.fetchFollowUpApiError?.status&&Array.isArray(vm.followUp?.students)){
         try{
           state.baseline=snapshot(vm,key);
           state.readVersion++;
@@ -832,6 +861,22 @@ html.nz-v2 .nz-has-search {position:relative;}
     scheduleBatch();
   }
 
+  function noteStudentResult(key,sid,message){
+    if(!key||sid===null)return;
+    let scoped=recentResults.get(key);
+    if(!scoped){scoped=new Map();recentResults.set(key,scoped);}
+    scoped.set(sid,{message,until:Date.now()+9000});
+    scheduleBatch();
+    setTimeout(()=>{
+      const current=recentResults.get(key)?.get(sid);
+      if(current&&current.until<=Date.now()){
+        recentResults.get(key).delete(sid);
+        if(!recentResults.get(key).size)recentResults.delete(key);
+        scheduleBatch();
+      }
+    },9100);
+  }
+
   async function saveOne(vm,key,entry){
     if(busy||!active(vm,key)||queues.get(key)?.get(entry.key)!==entry||entry.uncertain)return;
     if(!confirm('إرسال هذا التغيير وحده الآن؟'))return;
@@ -840,7 +885,10 @@ html.nz-v2 .nz-has-search {position:relative;}
     renderBatch();
     try{
       applyEntry(vm,entry);
+      if(entry.sid!==null)noteStudentResult(key,entry.sid,'جارٍ حفظ التغيير…');
       const outcome=await executeEntry(vm,key,entry);
+      if(entry.sid!==null)noteStudentResult(key,entry.sid,outcome.confirmed?
+        'تم تأكيد الحفظ من سجل الموقع':'أُرسل الحفظ؛ يلزم التحقق من سجل الموقع');
       showStatus(outcome.confirmed?'تم تأكيد التغيير من سجل الموقع.':'توجد نتيجة حفظ تحتاج إلى التحقق.',outcome.confirmed);
     }finally{
       busy=false;
@@ -868,7 +916,14 @@ html.nz-v2 .nz-has-search {position:relative;}
         submitted.add(entry);
         const outcome=await executeEntry(vm,key,entry,defer);
         for(const related of outcome.related)submitted.add(related);
-        if(outcome.failed||(!defer&&!outcome.confirmed))break;
+        // Each row is an independent server operation. Keep sending the other
+        // staged rows after one ambiguous response, while retaining that row as
+        // uncertain so it cannot be silently retried or reported as saved.
+        const name=entry.args[0]?.full_name||entry.args[0]?.student_name||entry.args[0]?.name;
+        if(outcome.confirmed)noteStudentResult(key,entry.sid,'تم تأكيد الحفظ من سجل الموقع');
+        else if(entry.sid!==null)noteStudentResult(key,entry.sid,'أُرسل الحفظ؛ يلزم التحقق من سجل الموقع');
+        if(name)batchStatus='حفظ '+name+' · '+submitted.size+' من '+entries.length;
+        scheduleBatch();
       }
       if(defer&&submitted.size&&await refresh(vm,key)){
         confirmObserved(vm,key,submitted);
@@ -876,8 +931,9 @@ html.nz-v2 .nz-has-search {position:relative;}
       }
       const remaining=queues.get(key)?.size||0;
       const confirmed=[...submitted].filter(entry=>queue.get(entry.key)!==entry).length;
-      showStatus(confirmed?'تم تأكيد '+confirmed+' من التغييرات من سجل الموقع.':
-        'تحقق من نتيجة الحفظ في سجل الموقع.',remaining===0);
+      showStatus(remaining===0&&confirmed?'تم تأكيد حفظ جميع التغييرات من سجل الموقع.':
+        confirmed?'تم تأكيد '+confirmed+' من التغييرات؛ بقي '+remaining+' للتحقق من سجل الموقع.':
+        'أُرسلت '+submitted.size+' تغييرات؛ بقيت النتيجة بحاجة إلى التحقق من سجل الموقع.',remaining===0);
     }catch(_){
       showStatus('تعذر إكمال الحفظ الجماعي. راجع السجل والتغييرات المعلقة.');
     }finally{
@@ -1079,6 +1135,7 @@ html.nz-v2 .nz-has-search {position:relative;}
     if(!panel){
       panel=document.createElement('details');
       panel.className='nz-individual-actions';
+      panel.open=entries.some(entry=>entry.kind==='saveAttendance');
       const summary=document.createElement('summary');
       summary.className='nz-individual-summary';
       summary.textContent='الحفظ الفردي الفوري';
@@ -1121,14 +1178,17 @@ html.nz-v2 .nz-has-search {position:relative;}
       const guessed=students.length===cards.length?identifier(students[index]?.student_id):null;
       const studentEntries=byStudent.get(exact??guessed)||[];
       let label=card.querySelector('.nz-pending');
-      if(!studentEntries.length)label?.remove();
+      const recent=recentResults.get(key)?.get(exact??guessed);
+      const recentText=recent&&recent.until>Date.now()?recent.message:'';
+      if(!studentEntries.length&&!recentText)label?.remove();
       else{
         if(!label){
           label=document.createElement('span');
           label.className='nz-pending';
           (card.querySelector('.epf-student__id')||card).append(label);
         }
-        setText(label,studentEntries.some(entry=>entry.uncertain)?'يتطلب التحقق':'قيد الانتظار');
+        setText(label,studentEntries.some(entry=>entry.uncertain)?'يتطلب التحقق':
+          studentEntries.length?'قيد الانتظار':recentText);
       }
       const linked=exact===null?[]:studentEntries.filter(entry=>!entry.uncertain);
       for(const entry of linked)bound.add(entry);

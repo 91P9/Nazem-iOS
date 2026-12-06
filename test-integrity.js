@@ -20,8 +20,8 @@ assert.match(main, /object\(forInfoDictionaryKey: "CFBundleShortVersionString"\)
 assert.match(main, /البقاء للحفظ/);
 assert.match(main, /إدارة الحسابات/);
 assert.match(ui, /window\.__nazemUI\s*=/);
-assert.match(plist, /<key>CFBundleShortVersionString<\/key>\s*<string>3\.4<\/string>/);
-assert.match(plist, /<key>CFBundleVersion<\/key>\s*<string>34<\/string>/);
+assert.match(plist, /<key>CFBundleShortVersionString<\/key>\s*<string>3\.5<\/string>/);
+assert.match(plist, /<key>CFBundleVersion<\/key>\s*<string>35<\/string>/);
 assert.match(plist, /<key>CFBundleDisplayName<\/key>\s*<string>ناظم<\/string>/);
 assert.match(plist, /<key>CFBundleName<\/key>\s*<string>ناظم<\/string>/);
 assert.match(plist, /<key>CFBundleIdentifier<\/key>\s*<string>com\.nazemviewer\.qa32<\/string>/);

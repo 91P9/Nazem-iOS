@@ -1,4 +1,4 @@
-"""Verify a Nazem 3.4 device IPA against its checked-out resources."""
+"""Verify a Nazem 3.5 device IPA against its checked-out resources."""
 
 import argparse
 import plistlib
@@ -17,8 +17,8 @@ REQUIRED_METADATA = {
     "CFBundleName": "ناظم",
     "CFBundleDisplayName": "ناظم",
     "CFBundleIdentifier": "com.nazemviewer.qa32",
-"CFBundleShortVersionString": "3.4",
-"CFBundleVersion": "34",
+    "CFBundleShortVersionString": "3.5",
+    "CFBundleVersion": "35",
     "MinimumOSVersion": "17.0",
     "UIDeviceFamily": [1],
 }

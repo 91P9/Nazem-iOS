@@ -297,7 +297,7 @@ async function check(){
   assert.equal(api.pendingCount(),0);
   f.setOtherAlsoAttendance(false);
 
-  // Partial failure leaves only the ambiguous request and the unsent draft.
+  // A failed row stays uncertain, while independent students/forms still submit.
   f.rejectDay(true,8);
   app.dayForms[7].verse=12;
   app.saveDay(student,item,day);
@@ -307,8 +307,10 @@ async function check(){
   app.saveOther(student);
   start=operations.length;
   await render().save.click();
-  assert.deepEqual(operations.slice(start),[['day',7,12,'teacher-a'],['day',8,13,'teacher-a']]);
-  assert.equal(api.pendingCount(),2);
+  assert.deepEqual(operations.slice(start),[
+    ['day',7,12,'teacher-a'],['day',8,13,'teacher-a'],['other',15,'teacher-a']
+  ]);
+  assert.equal(api.pendingCount(),1);
   assert.equal(render().save.disabled,true);
   assert.equal(await api.discardPending(true),false);
   f.setReadAvailable(false);
@@ -317,13 +319,10 @@ async function check(){
   f.setReadAvailable(true);
   await render().reconcile.click();
   assert.equal(app.dayForms[8].verse,7);
-  assert.equal(operations.length,start+2);
+  assert.equal(operations.length,start+3);
   render().accept.click();
-  assert.equal(api.pendingCount(),1);
-  await render().save.click();
-  assert.deepEqual(operations.slice(start),[
-    ['day',7,12,'teacher-a'],['day',8,13,'teacher-a'],['other',15,'teacher-a']
-  ]);
+  assert.equal(api.pendingCount(),0);
+  assert.equal(f.record().other,15);
 
   // A lost response after commit can be resolved without posting a second write.
   f.rejectDay('after-commit');
