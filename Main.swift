@@ -81,6 +81,7 @@ enum PendingChanges {
     private var active = false
     private var identityTimer: Timer?
     private var inspection: UUID?
+    private var navigationObservations: [NSKeyValueObservation] = []
     private var navigationGeneration = 0
     private var currentNavigation: WKNavigation?
     private var restore: [String: Any]?
@@ -127,6 +128,14 @@ enum PendingChanges {
         super.init()
         web.pageZoom = 1
         web.navigationDelegate=self; web.uiDelegate=self
+        navigationObservations = [
+            web.observe(\.canGoBack, options: [.new]) { [weak self] _, _ in
+                Task { @MainActor in self?.refreshBackAvailability() }
+            },
+            web.observe(\.url, options: [.new]) { [weak self] _, _ in
+                Task { @MainActor in self?.refreshBackAvailability() }
+            }
+        ]
         web.allowsBackForwardNavigationGestures=false
         web.allowsLinkPreview=false
         web.scrollView.contentInsetAdjustmentBehavior = .never
@@ -163,6 +172,7 @@ enum PendingChanges {
 
     func inspect() {
         guard active, isSitePage, !busy, inspection == nil else { return }
+        refreshBackAvailability()
         let request = UUID()
         inspection = request
         web.evaluateJavaScript("window.__nazemUI ? JSON.stringify(window.__nazemUI.accountInfo()) : null") { [weak self] result,_ in
@@ -180,6 +190,17 @@ enum PendingChanges {
                 if self.authenticatedName != n {self.authenticatedName=n}
                 if self.authenticatedGroup != g {self.authenticatedGroup=g}
             } else {self.authenticatedName=nil;self.authenticatedGroup=nil}
+        }
+    }
+
+    private func refreshBackAvailability() {
+        if web.canGoBack { back = true; return }
+        guard isSitePage else { back = false; return }
+        let generation = navigationGeneration
+        let url = web.url
+        web.evaluateJavaScript("history.length > 1 && (location.pathname !== '/' || location.hash.length > 1)") { [weak self] value, _ in
+            guard let self, self.navigationGeneration == generation, self.web.url == url else { return }
+            self.back = self.web.canGoBack || (value as? Bool == true)
         }
     }
     func apply(_ p: Preferences) {
@@ -276,7 +297,7 @@ enum PendingChanges {
         }
         guard isSitePage else { completion(); return }
         // Vue Router can add same-document entries that aren't visible in the WebKit list.
-        web.evaluateJavaScript("if (history.length > 1 && location.pathname !== '/') history.back()") { _, _ in
+        web.evaluateJavaScript("if (history.length > 1 && (location.pathname !== '/' || location.hash.length > 1)) history.back()") { _, _ in
             completion()
         }
     }
@@ -311,7 +332,7 @@ enum PendingChanges {
         currentNavigation = nil
         lostWebContext = false
         busy = false
-        back = webView.canGoBack
+        refreshBackAvailability()
         error = nil
         applyPageSettings()
         inspect()
@@ -671,15 +692,12 @@ struct BrowserScreen:View {
                         .background(.white.opacity(0.10),in:RoundedRectangle(cornerRadius:15,style:.continuous))
                         .overlay(RoundedRectangle(cornerRadius:15,style:.continuous).strokeBorder(.white.opacity(0.16),lineWidth:1))
                 }.accessibilityLabel("الإعدادات")
-                HStack(spacing:7){
+                HStack(spacing:5){
                     BrowserActionButton(title:"رجوع",systemImage:"arrow.uturn.backward",enabled:browser.back && !browser.busy,action:goBack)
                         .accessibilityHint("يفتح الصفحة السابقة")
                     BrowserActionButton(title:"تحديث",systemImage:"arrow.clockwise",enabled:!browser.busy,action:reload)
                         .accessibilityHint("يعيد تحميل صفحة الموقع الحالية")
                 }
-                .padding(4)
-                .background(.white.opacity(0.075),in:RoundedRectangle(cornerRadius:19,style:.continuous))
-                .overlay(RoundedRectangle(cornerRadius:19,style:.continuous).strokeBorder(.white.opacity(0.14),lineWidth:1))
                 Spacer(minLength:0)
                 Menu {
                     ForEach(profiles) { account in
@@ -691,8 +709,8 @@ struct BrowserScreen:View {
                     Divider()
                     Button("إدارة الحسابات",action:choose)
                 } label: {
-                    HStack(spacing:5){Text("الحسابات").font(.subheadline.weight(.semibold));Image(systemName:"chevron.down").font(.caption2)}
-                        .padding(.horizontal,11).frame(minHeight:48)
+                    HStack(spacing:4){Text("الحسابات").font(.subheadline.weight(.semibold)).lineLimit(1);Image(systemName:"chevron.down").font(.caption2)}
+                        .fixedSize(horizontal:true,vertical:false).padding(.horizontal,8).frame(minHeight:48)
                         .background(.white.opacity(0.10),in:RoundedRectangle(cornerRadius:15,style:.continuous))
                         .overlay(RoundedRectangle(cornerRadius:15,style:.continuous).strokeBorder(.white.opacity(0.16),lineWidth:1))
                 }.accessibilityLabel("الحسابات")
@@ -721,13 +739,15 @@ private struct BrowserActionButton:View {
     var body:some View {
         Button(action:action){
             Label(title,systemImage:systemImage)
-                .font(.subheadline.weight(.semibold))
+                .font(.system(size:14,weight:.semibold))
                 .labelStyle(.titleAndIcon)
-                .foregroundStyle(.white.opacity(enabled ? 1 : 0.48))
-                .padding(.horizontal,11)
-                .frame(minWidth:76,minHeight:46)
-                .background(.white.opacity(enabled ? 0.13 : 0.045),in:RoundedRectangle(cornerRadius:15,style:.continuous))
-                .overlay(RoundedRectangle(cornerRadius:15,style:.continuous).strokeBorder(.white.opacity(enabled ? 0.15 : 0.07),lineWidth:1))
+                .lineLimit(1)
+                .fixedSize(horizontal:true,vertical:false)
+                .foregroundStyle(.white.opacity(enabled ? 1 : 0.68))
+                .padding(.horizontal,9)
+                .frame(minWidth:76,minHeight:48)
+                .background(.white.opacity(enabled ? 0.16 : 0.08),in:RoundedRectangle(cornerRadius:15,style:.continuous))
+                .overlay(RoundedRectangle(cornerRadius:15,style:.continuous).strokeBorder(.white.opacity(enabled ? 0.22 : 0.12),lineWidth:1))
         }
         .buttonStyle(.plain)
         .disabled(!enabled)

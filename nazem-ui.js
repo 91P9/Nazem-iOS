@@ -229,14 +229,8 @@ html.nz-v2 .v-data-table__wrapper:has(th:nth-child(n+4)) table {
 html.nz-v2 .v-data-table :is(th,td) {padding:clamp(8px,2vw,13px)!important; line-height:1.45;}
 html.nz-v2 .v-data-table__wrapper {overscroll-behavior-x:contain!important; -webkit-overflow-scrolling:touch;}
 
-/* Give horizontal tab strips their own gesture axis instead of stealing page scroll. */
+/* Tabs retain the site's own slide-group scrolling and gesture handling. */
 html.nz-v2 .v-tabs {max-width:100%; min-width:0;}
-html.nz-v2 .v-tabs .v-slide-group__wrapper {
-  max-width:100%; overflow-x:auto!important; overflow-y:hidden!important;
-  touch-action:pan-x; -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain;
-}
-html.nz-v2 .v-tabs .v-slide-group__content {min-width:max-content;}
-html.nz-v2 .v-tabs .v-tab {flex:0 0 auto; max-width:min(72vw,260px);}
 html.nz-v2 .v-main {scroll-padding-top:calc(env(safe-area-inset-top) + 58px);}
 
 html.nz-v2 .v-app-bar {box-shadow:0 8px 26px #0002!important; border-bottom:1px solid #ffffff26!important;}
@@ -333,14 +327,6 @@ html.nz-v2 .nz-has-search {position:relative;}
   }
   html.nz-v2 .epf-page .epf-att-group .epf-att {margin:0!important; padding:7px 6px!important; display:flex; align-items:center;}
   html.nz-v2 .epf-page .epf-att .v-radio {margin:0!important; width:100%; min-width:0;}
-  html.nz-v2 .epf-page .epf-type-tabs .v-slide-group__wrapper {overflow:visible!important; contain:none!important;}
-  html.nz-v2 .epf-page .epf-type-tabs :is(.v-slide-group__prev,.v-slide-group__next,.v-tabs-slider-wrapper) {display:none!important;}
-  html.nz-v2 .epf-page .epf-type-tabs .v-slide-group__content {
-    display:grid!important; grid-template-columns:repeat(3,minmax(0,1fr)); width:100%;
-    min-width:0!important; max-width:100%; transform:none!important; gap:6px;
-  }
-  html.nz-v2 .epf-page .epf-type-tabs .v-tabs-bar {height:auto!important;}
-  html.nz-v2 .epf-page .epf-type-tabs .v-tab {min-width:0!important; max-width:100%!important;}
   html.nz-v2 .epf-page .epf-item__head {flex-wrap:wrap; gap:8px;}
   html.nz-v2 .epf-page .epf-item__pills {display:flex; flex-wrap:wrap; gap:5px;}
   html.nz-v2 .epf-page .epf-late__row {display:flex; flex-wrap:wrap; gap:6px;}

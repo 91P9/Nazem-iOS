@@ -1,4 +1,4 @@
-name: Build Nazem 3.11 — responsive attendance and navigation
+name: Build Nazem 3.12 — responsive attendance and navigation
 
 on:
   workflow_dispatch:
@@ -9,6 +9,7 @@ on:
       - codex/nazem-3.8-layout
       - codex/nazem-3.9-complete-ui
       - codex/nazem-3.11-interaction-fix
+      - codex/nazem-3.12-navigation-cards
 
 permissions:
   contents: read
@@ -39,7 +40,7 @@ jobs:
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: ناظم 41
-          path: ناظم 41.ipa
+          name: ناظم 42
+          path: ناظم 42.ipa
           if-no-files-found: error
 

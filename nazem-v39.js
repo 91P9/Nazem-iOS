@@ -19,27 +19,9 @@ html.nz-v2 .v-application :is(.v-data-table__mobile-row__header,.v-data-table__m
   min-width:0!important; max-width:100%; white-space:normal!important;
   overflow-wrap:anywhere; line-height:1.5!important;
 }
-/* A genuinely horizontal strip, without scrolling the whole page vertically. */
-html.nz-v2:not([data-nz-desktop="true"]) .v-tabs .v-slide-group__wrapper {
-  overflow-x:auto!important; overflow-y:hidden!important;
-  touch-action:pan-x!important; -webkit-overflow-scrolling:touch;
-  scroll-behavior:smooth; scrollbar-width:none; overscroll-behavior-x:contain;
-}
-html.nz-v2 .v-tabs .v-slide-group__wrapper::-webkit-scrollbar {display:none;}
-html.nz-v2:not([data-nz-desktop="true"]) .v-tabs .v-slide-group__content {
-  display:flex!important; flex-wrap:nowrap!important; width:max-content!important;
-  min-width:max-content!important; transform:none!important;
-}
-html.nz-v2:not([data-nz-desktop="true"]) .v-tabs .v-tab {
-  flex:0 0 auto!important; max-width:none!important; min-width:max-content!important;
-  min-height:46px; padding:9px 15px!important; white-space:nowrap!important;
-  overflow:visible!important; text-overflow:clip!important;
-  font-size:.9375rem!important; letter-spacing:0!important;
-}
-html.nz-v2 .v-tabs .v-tab :is(.v-btn__content,span) {white-space:nowrap!important;}
-html.nz-v2:not([data-nz-desktop="true"]) .v-tabs :is(.v-slide-group__prev,.v-slide-group__next) {
-  flex:none!important; width:28px!important;
-}
+/* Let Vuetify manage its slide group transform and touch gestures. */
+html.nz-v2 .v-tabs {max-width:100%; min-width:0;}
+html.nz-v2 .v-tabs .v-tab {white-space:nowrap!important; letter-spacing:0!important;}
 @media(max-width:760px){
   html.nz-v2:not([data-nz-desktop="true"]) .v-application .v-data-table__wrapper:has(.v-data-table__mobile-row) {
     overflow-x:hidden!important; width:100%!important;
@@ -98,6 +80,21 @@ html.nz-v2:not([data-nz-desktop="true"]) .v-tabs :is(.v-slide-group__prev,.v-sli
     border-inline-end:1px solid color-mix(in srgb,var(--nz-outline) 58%,transparent)!important;
     border-start-end-radius:12px; border-end-end-radius:12px;
   }
+  /* Vuetify mobile tables render all fields of one circle inside one table row. */
+  html.nz-v2:not([data-nz-desktop="true"]) .v-data-table__wrapper table.nz-circle-mobile {
+    border-collapse:separate!important; border-spacing:0 14px!important;
+  }
+  html.nz-v2:not([data-nz-desktop="true"]) .v-data-table__wrapper table.nz-circle-mobile tbody > tr {
+    display:block!important; overflow:hidden; border:1px solid var(--nz-outline,#d8d8d8);
+    border-radius:16px; background:var(--nz-card,#fff); margin-bottom:14px;
+    box-shadow:0 3px 12px #0000000d;
+  }
+  html.nz-v2:not([data-nz-desktop="true"]) .v-data-table__wrapper table.nz-circle-mobile tbody > tr > td.v-data-table__mobile-row {
+    background:transparent!important; border-bottom:1px solid color-mix(in srgb,var(--nz-outline,#d8d8d8) 65%,transparent)!important;
+  }
+  html.nz-v2:not([data-nz-desktop="true"]) .v-data-table__wrapper table.nz-circle-mobile tbody > tr > td.v-data-table__mobile-row:last-child {
+    border-bottom:0!important;
+  }
   /* Group each circle's fields into one card with a clear gap before the next. */
   html.nz-v2:not([data-nz-desktop="true"]) .v-data-table__wrapper table.nz-circle-groups {
     border-spacing:0!important;
@@ -146,6 +143,11 @@ html.nz-v2:not([data-nz-desktop="true"]) .v-tabs :is(.v-slide-group__prev,.v-sli
     const tables=scope.querySelectorAll('.v-data-table__wrapper table');
     for(const table of tables){
       let found=false;
+      const mobileLabels=[...table.querySelectorAll('.v-data-table__mobile-row__header')]
+        .map(node=>normalizeLabel(node.textContent));
+      const mobileCircles=mobileLabels.includes('الحلقة') && mobileLabels.includes('إجراءات');
+      table.classList.toggle('nz-circle-mobile',mobileCircles);
+      if(mobileCircles){table.classList.remove('nz-circle-groups');continue;}
       for(const body of table.tBodies){
         const rows=[...body.rows];
         for(const row of rows)row.classList.remove('nz-circle-row','nz-circle-start','nz-circle-end');
@@ -186,23 +188,4 @@ html.nz-v2:not([data-nz-desktop="true"]) .v-tabs :is(.v-slide-group__prev,.v-sli
           (node.matches?.('.v-data-table__wrapper,table')||node.querySelector?.('.v-data-table__wrapper table')));
     }))scheduleCircleDecoration();
   }).observe(document.body||root,{childList:true,subtree:true});
-  // Keep the active tab inside its own strip. Never call scrollIntoView:
-  // that method also moves the document and loses the student's scroll spot.
-  document.addEventListener('click', event => {
-    const tab=event.target?.closest?.('.v-tabs .v-tab');
-    if(!tab) return;
-    window.setTimeout(() => {
-      const strip=tab.closest('.v-slide-group__wrapper');
-      if(!strip || !tab.isConnected)return;
-      const a=tab.getBoundingClientRect(), b=strip.getBoundingClientRect();
-      let distance=0;
-      if(a.left<b.left+8)distance=a.left-b.left-18;
-      else if(a.right>b.right-8)distance=a.right-b.right+18;
-      if(distance && typeof strip.scrollBy==='function')strip.scrollBy({
-        left:distance,
-        behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches?'auto':'smooth'
-      });
-    },70);
-  },true);
 })();
-
