@@ -213,6 +213,9 @@ function fixture(){
     rejectDay(value,id=7){rejectDay=value;rejectDayId=id;},
     setOtherAlsoAttendance(value){otherAlsoAttendance=value;},
     reads(){return readCount;},
+    expireStatus(){
+      for(const [id,timer] of [...timers])if(timer.delay===4200){timers.delete(id);timer.fn();}
+    },
     individual(title){return card.querySelectorAll('.nz-save-one').find(button=>button.textContent===title);},
     setUser(id){currentUser={...currentUser,id};},
     setPopup(open,holding=false){
@@ -257,10 +260,19 @@ async function check(){
   assert.equal(api.pendingCount(),5);
   assert.equal(f.reads(),0,'default staging never refreshes');
   assert.equal(operations.length,0,'default staging never writes');
-  assert.match(render().hint.textContent,/5/);
+  assert.match(render().label.textContent,/طالب واحد.*5 عمليات/);
   assert.equal(f.bar.hidden,false);
-  assert.match(f.bar.children.map(child=>child.textContent).join(' '),/Test Student.*المراجعة/);
-  assert.match(f.bar.children.map(child=>child.textContent).join(' '),/الحضور.*جاهز للحفظ/);
+  assert.equal(render().details.hidden,true,'the batch sheet stays compact until opened');
+  render().toggle.click();
+  assert.equal(render().details.hidden,false,'the full report opens on demand');
+  assert.ok(render().report.children.some(row=>/Test Student.*المراجعة/.test(row.textContent)));
+  assert.ok(render().report.children.some(row=>/الحضور: غائب/.test(row.textContent)));
+  assert.ok(f.card.querySelector('.nz-pending').textContent.includes('الحضور: غائب'));
+  await app.setAttendanceStatus(student,'5');
+  assert.ok(render().report.children.some(row=>/الحضور: مستأذن/.test(row.textContent)),
+    'the staged status follows the latest attendance selection');
+  await app.setAttendanceStatus(student,'4');
+  await app.setAttendanceStatus(student,'4');
   f.setPopup(true);
   assert.equal(f.bar.hidden,true);
   f.setPopup(false);
@@ -417,8 +429,25 @@ async function check(){
   assert.equal(f.record().secondVerses[7],16);
   assert.equal(f.record().secondAttendance,'5');
   assert.equal(api.pendingCount(),0);
-  assert.match(render().hint.textContent,/Second Test Student/);
-  assert.match(render().hint.textContent,/تم حفظ/);
+  assert.ok(render().report.children.some(row=>/Second Test Student.*الحضور: مستأذن.*تم حفظ/.test(row.textContent)));
+  f.expireStatus();
+  render();
+  assert.equal(f.bar.hidden,true,'the completed results panel disappears after its brief confirmation');
+  assert.equal(render().report.children.length,0,'completed student rows are not retained indefinitely');
+
+  const many=fixture();
+  const classList=Array.from({length:30},(_,index)=>({student_id:1000+index,name:`Student ${index+1}`}));
+  many.app.filteredStudents=classList;
+  many.render();
+  await many.app.loadFollowUp();
+  for(const person of classList)await many.app.setAttendanceStatus(person,'4');
+  assert.equal(many.api.pendingCount(),30,'each distinct student has one staged attendance update');
+  const manyControls=many.render();
+  assert.equal(manyControls.save.hidden,false,'bulk save remains visible for a 30-student queue');
+  assert.match(manyControls.label.textContent,/30 طالباً.*30 عملية/);
+  assert.equal(manyControls.details.hidden,true,'a large queue does not cover the student page by default');
+  manyControls.toggle.click();
+  assert.equal(many.render().report.children.length,30,'all students remain reachable in the expanded scrollable report');
 
   // An unsupported session keeps the site's handlers. A previously wrapped
   // component can no longer execute stale writes after identity disappears.

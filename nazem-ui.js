@@ -224,21 +224,41 @@ html.nz-v2 :is(.v-dialog__content--active,.v-menu__content.menuable__content__ac
 
 html.nz-v2 .nz-batchbar {
   position:fixed!important; top:auto!important; bottom:0!important; inset-inline:0!important;
-  width:100%!important; margin:0!important; padding:10px 12px!important;
-  padding-bottom:max(10px,env(safe-area-inset-bottom))!important;
+  width:100%!important; margin:0!important; padding:9px 12px!important;
+  padding-bottom:max(9px,env(safe-area-inset-bottom))!important;
   border:1px solid color-mix(in srgb,var(--nz-outline) 65%,transparent)!important;
-  border-radius:18px 18px 0 0!important; background:var(--nz-card)!important; color:var(--nz-ink)!important;
-  box-shadow:0 -6px 20px #00000016; z-index:30!important;
-  display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); gap:8px; direction:rtl;
-  max-height:46vh; overflow:auto;
+  border-radius:20px 20px 0 0!important; background:var(--nz-card)!important; color:var(--nz-ink)!important;
+  box-shadow:0 -8px 28px #00000020; z-index:30!important;
+  display:flex; flex-direction:column; gap:8px; direction:rtl;
+  max-height:min(72dvh,680px); overflow:hidden;
 }
 html.nz-v2 .nz-batchbar[hidden], html.nz-v2 .nz-batchbar button[hidden] {display:none!important;}
+html.nz-v2 .nz-batch-head {display:flex; align-items:center; gap:8px; min-width:0;}
+html.nz-v2 .nz-batch-toggle {
+  flex:1 1 auto; display:flex; align-items:center; justify-content:space-between; gap:8px;
+  min-width:0; min-height:44px; padding:7px 10px; border:0!important; border-radius:13px;
+  background:transparent!important; color:var(--nz-ink)!important; text-align:right;
+}
+html.nz-v2 .nz-batch-toggle-label {min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:700;}
+html.nz-v2 .nz-batch-chevron {flex:none; transition:transform .18s ease;}
+html.nz-v2 .nz-batchbar.nz-expanded .nz-batch-chevron {transform:rotate(180deg);}
+html.nz-v2 .nz-batch-details {display:flex; flex-direction:column; min-height:0; gap:8px;}
+html.nz-v2 .nz-batch-details[hidden] {display:none!important;}
+html.nz-v2 .nz-batch-report {
+  list-style:none; margin:0; padding:0 2px; max-height:min(40dvh,390px); overflow:auto;
+  overscroll-behavior:contain; -webkit-overflow-scrolling:touch;
+}
+html.nz-v2 .nz-batch-report li {padding:8px 10px; border-bottom:1px solid color-mix(in srgb,var(--nz-outline) 58%,transparent); line-height:1.45; overflow-wrap:anywhere;}
+html.nz-v2 .nz-batch-report li:last-child {border-bottom:0;}
+html.nz-v2 .nz-batch-report [data-state="success"] {color:var(--nz-success,#18794e);}
+html.nz-v2 .nz-batch-report [data-state="failure"] {color:var(--nz-danger,#a52828);}
+html.nz-v2 .nz-batch-actions {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; flex:none;}
 html.nz-v2 :is(.nz-batchbar button,.nz-save-attendance,.nz-save-one,.nz-individual-summary) {
   box-sizing:border-box; min-width:0; min-height:44px; padding:9px 12px; border-radius:12px; border:0; line-height:1.4;
   background:var(--nz-primary); color:var(--nz-on-primary);
   font-size:max(.875rem,calc(.875rem * var(--nz-scale,1))); font-weight:650; white-space:normal;
 }
-html.nz-v2 .nz-batchbar :is(.nz-discard,.nz-reconcile,.nz-reconcile-accept),
+html.nz-v2 .nz-batch-actions :is(.nz-discard,.nz-reconcile,.nz-reconcile-accept),
 html.nz-v2 .nz-individual-summary {
   background:transparent; color:var(--nz-ink); border:1px solid var(--nz-outline);
 }
@@ -246,9 +266,11 @@ html.nz-v2 :is(.nz-batchbar,.nz-individual-actions) button:disabled {
   color:var(--nz-muted); background:var(--nz-card); border:1px dashed var(--nz-outline);
 }
 html.nz-v2 .nz-batchstatus {
-  grid-column:1 / -1; color:var(--nz-ink); font-size:max(.875rem,calc(.9375rem * var(--nz-scale,1)));
+  color:var(--nz-muted); font-size:max(.8125rem,calc(.875rem * var(--nz-scale,1)));
   line-height:1.55; font-weight:600; white-space:pre-line;
 }
+html.nz-v2 .nz-batchbar.nz-saving .nz-batch-toggle {cursor:default;}
+html.nz-v2 .epf-page.nz-batch-saving .epf-att-group {pointer-events:none; opacity:.72;}
 html.nz-v2 .nz-individual-actions {max-width:100%; margin-block:8px; direction:rtl;}
 html.nz-v2 .nz-individual-summary {width:fit-content; max-width:100%; cursor:pointer;}
 html.nz-v2 .nz-individual-actions[open] > :not(summary) {margin-block:6px;}
@@ -889,6 +911,7 @@ html.nz-v2 .nz-has-search {position:relative;}
     batchStatus=message;
     if(temporary)statusTimer=setTimeout(()=>{
       batchStatus='';
+      if(!totalPending())batchReport=[];
       renderBatch();
     },4200);
     scheduleBatch();
@@ -914,6 +937,7 @@ html.nz-v2 .nz-has-search {position:relative;}
     if(busy||!active(vm,key)||queues.get(key)?.get(entry.key)!==entry||entry.uncertain)return;
     if(!confirm('إرسال هذا التغيير وحده الآن؟'))return;
     busy=true;
+    if(activeBar){activeBar.expanded=true;activeBar.classList.add('nz-expanded');activeBar.controls.details.hidden=false;}
     const pos=position();
     renderBatch();
     try{
@@ -922,7 +946,7 @@ html.nz-v2 .nz-has-search {position:relative;}
       const outcome=await executeEntry(vm,key,entry);
       const message=outcome.confirmed?savedMessage(entry):outcome.rejected?
         'رفض الموقع الحفظ؛ بقي التغيير معلقاً':'أُرسل الحفظ؛ يلزم التحقق من سجل الموقع';
-      batchReport=[`${entryName(entry)} · ${message}`];
+      batchReport=[{text:`${entryName(entry)} · ${message}`,state:outcome.confirmed?'success':'failure'}];
       if(entry.sid!==null)noteStudentResult(key,entry.sid,outcome.confirmed?
         savedMessage(entry):outcome.rejected?'رفض الموقع الحفظ':'أُرسل الحفظ؛ يلزم التحقق من سجل الموقع');
       showStatus(outcome.confirmed?savedMessage(entry)+'.':outcome.rejected?
@@ -939,9 +963,11 @@ html.nz-v2 .nz-has-search {position:relative;}
     if(busy||!queue||[...queue.values()].some(entry=>entry.uncertain))return;
     const entries=[...queue.values()].sort((a,b)=>(a.kind==='saveAttendance')-(b.kind==='saveAttendance'));
     const studentCount=new Set(entries.map(entry=>entry.sid).filter(sid=>sid!==null)).size;
-    const studentLabel=studentCount===1?'طالب واحد':studentCount===2?'طالبان':`${studentCount} طلاب`;
+    const studentLabel=studentCount===1?'طالب واحد':studentCount===2?'طالبان':
+      studentCount>10?`${studentCount} طالباً`:`${studentCount} طلاب`;
     if(!confirm(`إرسال ${entries.length} عملية تخص ${studentLabel} إلى خادم الجمعية؟`))return;
     busy=true;
+    if(activeBar){activeBar.expanded=true;activeBar.classList.add('nz-expanded');activeBar.controls.details.hidden=false;}
     const pos=position();
     const {deferrable}=installed.get(vm);
     const submitted=new Set();
@@ -961,8 +987,9 @@ html.nz-v2 .nz-has-search {position:relative;}
         const outcome=await executeEntry(vm,key,entry,defer);
         for(const related of outcome.related){
           submitted.add(related);
-          results.push({entry:related,confirmed:queue.get(related.key)!==related,
-            message:queue.get(related.key)!==related?savedMessage(related)+' ضمن الحفظ السابق':'يحتاج إلى تحقق'});
+          const relatedConfirmed=queue.get(related.key)!==related;
+          results.push({entry:related,confirmed:relatedConfirmed,
+            message:relatedConfirmed?savedMessage(related)+' ضمن الحفظ السابق':'يحتاج إلى تحقق'});
         }
         // Each row is an independent server operation. Keep sending the other
         // staged rows after one ambiguous response, while retaining that row as
@@ -974,7 +1001,10 @@ html.nz-v2 .nz-has-search {position:relative;}
         if(entry.sid!==null)noteStudentResult(key,entry.sid,outcome.confirmed?
           savedMessage(entry):outcome.rejected?'رفض الموقع الحفظ':'أُرسل الحفظ؛ يلزم التحقق من سجل الموقع');
         if(name)batchStatus='حفظ '+name+' · '+submitted.size+' من '+entries.length;
-        batchReport=results.map(row=>`${entryName(row.entry)} · ${row.message}`);
+        batchReport=results.map(row=>({
+          text:`${entryName(row.entry)} · ${row.message}`,
+          state:row.confirmed?'success':row.message.startsWith('رفض')?'failure':'pending'
+        }));
         scheduleBatch();
       }
       const remaining=queues.get(key)?.size||0;
@@ -1133,15 +1163,44 @@ html.nz-v2 .nz-has-search {position:relative;}
     bar.id='nz-batchbar';
     bar.className='nz-batchbar';
     bar.hidden=true;
+    const head=document.createElement('div');
+    head.className='nz-batch-head';
+    const toggle=batchButton('nz-batch-toggle','',()=>{
+      bar.expanded=!bar.expanded;
+      bar.classList.toggle('nz-expanded',bar.expanded);
+      toggle.setAttribute('aria-expanded',String(bar.expanded));
+      details.hidden=!bar.expanded;
+      scheduleBatch();
+    });
+    toggle.setAttribute('aria-expanded','false');
+    const label=document.createElement('span');
+    label.className='nz-batch-toggle-label';
+    const chevron=document.createElement('span');
+    chevron.className='nz-batch-chevron';
+    chevron.setAttribute('aria-hidden','true');
+    chevron.textContent='⌃';
+    toggle.append(label,chevron);
+    const save=batchButton('nz-save-all','حفظ التغييرات',saveAll);
+    head.append(toggle,save);
+    const details=document.createElement('div');
+    details.className='nz-batch-details';
+    details.hidden=true;
     const hint=document.createElement('span');
     hint.className='nz-batchstatus';
     hint.setAttribute('role','status');
-    const save=batchButton('nz-save-all','حفظ جميع التغييرات',saveAll);
+    const report=document.createElement('ul');
+    report.className='nz-batch-report';
+    report.setAttribute('aria-label','تفاصيل تغييرات الطلاب');
     const discard=batchButton('nz-discard','إلغاء التغييرات المعلقة',()=>discardPending());
     const reconcile=batchButton('nz-reconcile','التحقق من سجل الموقع',reconcilePending);
     const accept=batchButton('nz-reconcile-accept','اعتماد السجل المعروض',acceptReadback);
-    bar.append(hint,save,discard,reconcile,accept);
-    bar.controls={save,discard,reconcile,accept,hint};
+    const actions=document.createElement('div');
+    actions.className='nz-batch-actions';
+    actions.append(discard,reconcile,accept);
+    details.append(hint,report,actions);
+    bar.append(head,details);
+    bar.controls={save,discard,reconcile,accept,hint,toggle,label,details,report};
+    bar.expanded=false;
     page.append(bar);
     activeBar=bar;
     if(typeof ResizeObserver==='function'){
@@ -1180,9 +1239,13 @@ html.nz-v2 .nz-has-search {position:relative;}
     const student=entry.args?.[0];
     const name=student?.full_name||student?.student_name||student?.name||student?.student?.name||
       (entry.sid!==null?'الطالب '+entry.sid:'عملية');
-    const action=entry.kind==='saveAttendance'?'الحضور':entry.kind==='saveOther'?'الخيارات الأخرى':
+    const action=entry.kind==='saveAttendance'?`الحضور: ${attendanceLabel(entry.attendance)}`:entry.kind==='saveOther'?'الخيارات الأخرى':
       entry.kind==='completeLate'?'إكمال المتأخرات':activityTitles[entry.activity]||'الخطة';
     return `${name} — ${action}`;
+  }
+
+  function attendanceLabel(value){
+    return ({'2':'حاضر','3':'متأخر','4':'غائب','5':'مستأذن'})[String(value)]||'حالة حضور';
   }
 
   function savedMessage(entry){
@@ -1252,8 +1315,10 @@ html.nz-v2 .nz-has-search {position:relative;}
           label.className='nz-pending';
           (card.querySelector('.epf-student__id')||card).append(label);
         }
+        const attendance=studentEntries.find(entry=>entry.kind==='saveAttendance');
         setText(label,studentEntries.some(entry=>entry.uncertain)?'يتطلب التحقق':
-          studentEntries.length?'قيد الانتظار':recentText);
+          attendance?`الحضور: ${attendanceLabel(attendance.attendance)} · جاهز للحفظ`:
+          studentEntries.length?'جاهز للحفظ':recentText);
       }
       const linked=exact===null?[]:studentEntries.filter(entry=>!entry.uncertain);
       for(const entry of linked)bound.add(entry);
@@ -1275,6 +1340,8 @@ html.nz-v2 .nz-has-search {position:relative;}
   function updateBarVisibility(bar){
     bar.hidden=!bar.hasStatus||popup();
     bar.parentElement?.classList.toggle('nz-has-batch',!bar.hidden);
+    bar.parentElement?.classList.toggle('nz-batch-saving',busy);
+    bar.classList.toggle('nz-saving',busy);
   }
 
   function renderBatch(){
@@ -1292,7 +1359,7 @@ html.nz-v2 .nz-has-search {position:relative;}
     const uncertain=entries.some(entry=>entry.uncertain);
     const reviewed=entries.some(entry=>entry.uncertain&&entry.reviewedVersion===installed.get(vm)?.readVersion);
     const other=totalPending()-entries.length;
-    const {save,discard,reconcile,accept,hint}=bar.controls;
+    const {save,discard,reconcile,accept,hint,toggle,label,details,report}=bar.controls;
     save.hidden=discard.hidden=!entries.length;
     save.disabled=!ok||busy||uncertain;
     discard.disabled=busy||!!other||uncertain;
@@ -1301,20 +1368,30 @@ html.nz-v2 .nz-has-search {position:relative;}
     accept.hidden=!reviewed;
     accept.disabled=busy;
     const studentCount=new Set(entries.map(entry=>entry.sid).filter(sid=>sid!==null)).size;
-    const studentLabel=studentCount===1?'طالب واحد':studentCount===2?'طالبان':`${studentCount} طلاب`;
-    const operationLabel=entries.length===1?'عملية واحدة':entries.length===2?'عمليتان':`${entries.length} عمليات`;
-    setText(save,`حفظ تغييرات ${studentLabel}`);
-    const count=entries.length?`معلّق: ${studentLabel} · ${operationLabel}`:'';
+    const studentLabel=studentCount===1?'طالب واحد':studentCount===2?'طالبان':
+      studentCount>10?`${studentCount} طالباً`:`${studentCount} طلاب`;
+    const operationLabel=entries.length===1?'عملية واحدة':entries.length===2?'عمليتان':
+      entries.length>10?`${entries.length} عملية`:`${entries.length} عمليات`;
+    setText(save,busy?'جارٍ الحفظ…':`حفظ ${studentLabel}`);
+    const count=entries.length?`${studentLabel} · ${operationLabel}`:'';
     const status=busy?'جارٍ الاتصال بسجل الموقع…':
       !ok&&installed.has(vm)?'تعذر تأكيد سياق الجلسة. استعد الجلسة قبل الحفظ.':
       batchStatus||(other?'توجد مسودات في سياق آخر.':'');
-    const reportRows=batchReport.length?batchReport:entries.map(entry=>`${entryName(entry)} · جاهز للحفظ`);
-    const visibleReport=reportRows.slice(-12);
-    const omitted=reportRows.length-visibleReport.length;
-    const report=visibleReport.length?`\n${omitted?`… و${omitted} عمليات أخرى\n`:''}${visibleReport.join('\n')}`:'';
-    const message=[count,status].filter(Boolean).join(' · ')+report;
-    setText(hint,message);
-    bar.hasStatus=!!message;
+    setText(label,count||status||'لا توجد تغييرات معلقة');
+    toggle.setAttribute('aria-label',count?`${count}، ${bar.expanded?'إخفاء التفاصيل':'عرض التفاصيل'}`:status||'حالة الحفظ');
+    toggle.setAttribute('aria-expanded',String(bar.expanded));
+    details.hidden=!bar.expanded;
+    setText(hint,status);
+    const reportRows=batchReport.length?batchReport:entries.map(entry=>({text:`${entryName(entry)} · جاهز للحفظ`,state:'pending'}));
+    while(report.children.length)report.children[report.children.length-1].remove();
+    for(const row of reportRows){
+      const item=document.createElement('li');
+      item.dataset.state=row.state||'pending';
+      item.textContent=typeof row==='string'?row:row.text;
+      report.append(item);
+    }
+    report.hidden=!reportRows.length;
+    bar.hasStatus=!!(entries.length||busy||other||batchStatus);
     updateBarVisibility(bar);
     renderStudentControls(page,vm,key,entries);
   }
