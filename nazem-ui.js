@@ -498,7 +498,7 @@ html.nz-v2 .nz-has-search {position:relative;}
         if(node.nodeType!==1)continue;
         if(node.matches('.v-autocomplete'))pendingAutocompleteBoxes.add(node);
         for(const child of node.querySelectorAll('.v-autocomplete'))pendingAutocompleteBoxes.add(child);
-        if(containsRelevantNode(node,'.epf-page,.epf-student'))pendingBatchRefresh=true;
+        if(!pendingBatchRefresh&&containsRelevantNode(node,'.epf-page,.epf-student'))pendingBatchRefresh=true;
       }
       if(owner?.matches?.('.epf-page,.epf-student'))pendingBatchRefresh=true;
     }
@@ -855,18 +855,24 @@ html.nz-v2 .nz-has-search {position:relative;}
             else showStatus('حالة الحضور لم تستقر. لم تُجهّز عملية حفظ غير متطابقة.');
           }catch(_){showStatus('تعذر التأكد من حالة الحضور المحددة.');}
         };
+        const finish=()=>{
+          if(state.settingAttendance.get(sid)===serial)state.settingAttendance.delete(sid);
+          stageAttendance();
+        };
+        const afterRender=callback=>{
+          if(typeof vm.$nextTick==='function')vm.$nextTick(callback);
+          else Promise.resolve().then(callback);
+        };
         state.settingAttendance.set(sid,serial);
         let result;
         try{result=originalSet.call(this,student,status);}
         catch(error){if(state.settingAttendance.get(sid)===serial)state.settingAttendance.delete(sid);throw error;}
-        return Promise.resolve(result).then(value=>new Promise(resolve=>{
-          if(typeof vm.$nextTick==='function')vm.$nextTick(resolve);
-          else Promise.resolve().then(resolve);
-        }).then(()=>{
-          if(state.settingAttendance.get(sid)===serial)state.settingAttendance.delete(sid);
-          stageAttendance();
+        if(result&&typeof result.then==='function')return Promise.resolve(result).then(value=>new Promise(resolve=>afterRender(resolve)).then(()=>{
+          finish();
           return value;
         }),error=>{if(state.settingAttendance.get(sid)===serial)state.settingAttendance.delete(sid);throw error;});
+        afterRender(finish);
+        return result;
       };
     }
     if(vm.$router?.beforeEach){
@@ -1621,3 +1627,4 @@ html.nz-v2 .nz-has-search {position:relative;}
   apply(prefs);
   loginHints();
 })();
+
