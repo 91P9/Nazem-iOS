@@ -146,7 +146,7 @@ with sync_playwright() as playwright:
     assert values(page, '#drawer-brand', '#drawer-brand')[1] == 'rgb(89, 67, 48)'
     assert page.eval_on_selector('#att', '(node) => getComputedStyle(node).wordBreak') == 'normal'
     viewport = page.locator('meta[name=viewport]').get_attribute('content')
-    for token in ('maximum-scale=1', 'minimum-scale=1', 'user-scalable=no', 'viewport-fit=cover'):
+    for token in ('maximum-scale=5', 'minimum-scale=1', 'user-scalable=yes', 'viewport-fit=cover'):
         assert token in viewport, viewport
     page.locator('#find').fill('نص عربي للتجربة')
     assert page.locator('#find').input_value() == 'نص عربي للتجربة'
@@ -164,7 +164,7 @@ with sync_playwright() as playwright:
         document.head.appendChild(replacement);
     }""")
     assert page.locator('meta[name=viewport]').count() == 2
-    assert all('maximum-scale=1' in content and 'user-scalable=no' in content
+    assert all('maximum-scale=5' in content and 'user-scalable=yes' in content
                for content in page.locator('meta[name=viewport]').evaluate_all('nodes => nodes.map(node => node.content)'))
     cdp = context.new_cdp_session(page)
     cdp.send('Input.synthesizePinchGesture', {
@@ -172,7 +172,7 @@ with sync_playwright() as playwright:
     })
     page.touchscreen.tap(350, 750)
     page.touchscreen.tap(350, 750)
-    assert page.evaluate('visualViewport.scale') == 1
+    assert page.evaluate('visualViewport.scale') > 1
     cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': 350, 'y': 750}]})
     for y in range(695, 380, -50):
         cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': 350, 'y': y}]})

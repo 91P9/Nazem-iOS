@@ -12,11 +12,17 @@ struct Palette: Identifiable {
     let id: String
     let name: String
     let hex: String
+    let chromeHex: String
     let surface: String
     let ink: String
     let dark: Bool
     var color: Color { Color(uiColor: UIColor(rgb: hex)) }
-    static let all = [Palette(id:"original",name:"أزرق هادئ",hex:"315D78",surface:"EEF3F7",ink:"172B3A",dark:false),Palette(id:"sand",name:"رملي دافئ",hex:"806247",surface:"F1E9DD",ink:"34291E",dark:false),Palette(id:"night",name:"ليل فحمي",hex:"687B91",surface:"11151B",ink:"F2F5F8",dark:true),Palette(id:"violet",name:"بنفسجي هادئ",hex:"7659A8",surface:"F0ECF7",ink:"2A2338",dark:false)]
+    static let all = [
+        Palette(id:"original",name:"أزرق هادئ",hex:"315D78",chromeHex:"173D57",surface:"EEF3F7",ink:"172B3A",dark:false),
+        Palette(id:"sand",name:"رملي دافئ",hex:"806247",chromeHex:"594330",surface:"F1E9DD",ink:"34291E",dark:false),
+        Palette(id:"night",name:"ليل فحمي",hex:"687B91",chromeHex:"202226",surface:"11151B",ink:"F2F5F8",dark:true),
+        Palette(id:"violet",name:"بنفسجي هادئ",hex:"7659A8",chromeHex:"35294B",surface:"F0ECF7",ink:"2A2338",dark:false)
+    ]
 }
 extension UIColor {
     convenience init(rgb: String) { let n = UInt32(rgb,radix:16) ?? 0; self.init(red: CGFloat((n >> 16)&255)/255,green:CGFloat((n >> 8)&255)/255,blue:CGFloat(n&255)/255,alpha:1) }
@@ -99,7 +105,7 @@ enum PendingChanges {
             const options = viewport.content.split(',').map(value => value.trim())
               .filter(value => /^(viewport-fit|interactive-widget)\\s*=/i.test(value));
             const fixed = ['width=device-width', 'initial-scale=1', 'minimum-scale=1',
-              'maximum-scale=1', 'user-scalable=no', ...options].join(', ');
+              'maximum-scale=5', 'user-scalable=yes', ...options].join(', ');
             if (viewport.content !== fixed) viewport.content = fixed;
           };
           if (document.head) fix();
@@ -118,8 +124,8 @@ enum PendingChanges {
         web.allowsLinkPreview=false
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.scrollView.isScrollEnabled = true
-        web.scrollView.pinchGestureRecognizer?.isEnabled = false
-        web.scrollView.bouncesZoom = false
+        web.scrollView.pinchGestureRecognizer?.isEnabled = true
+        web.scrollView.bouncesZoom = true
         web.scrollView.alwaysBounceHorizontal=false
         web.scrollView.showsHorizontalScrollIndicator=false
         web.scrollView.isDirectionalLockEnabled=false
@@ -171,7 +177,7 @@ enum PendingChanges {
     }
     func apply(_ p: Preferences) {
         let a=p.palette
-        let d:[String:Any]=["theme":a.id,"primary":"#"+a.hex,"surface":"#"+a.surface,"ink":"#"+a.ink,"dark":a.dark,"opacity":p.opacity,"desktop":p.desktop,"keyboard":p.keyboard,"scale":p.scale,"profileId":profileID.uuidString]
+        let d:[String:Any]=["theme":a.id,"primary":"#"+a.hex,"surface":"#"+a.surface,"ink":"#"+a.ink,"dark":a.dark,"opacity":p.opacity,"desktop":p.desktop,"keyboard":p.keyboard,"scale":1,"profileId":profileID.uuidString]
         if let data=try? JSONSerialization.data(withJSONObject:d),let json=String(data:data,encoding:.utf8) { settings=json }
         // Page-wide WebKit scaling produces horizontal whitespace and a tiny desktop viewport.
         // Use responsive CSS text-density controls instead, with the native toolbar fixed.
@@ -667,9 +673,10 @@ struct BrowserScreen:View {
                         .padding(.horizontal,10).frame(minHeight:46)
                 }.accessibilityLabel("الحسابات")
             }
-            .foregroundStyle(Color(uiColor:UIColor(rgb:p.palette.ink)))
+            .foregroundStyle(.white)
             .padding(.horizontal,7)
-            .modifier(Surface(opacity:p.opacity,color:p.palette.color))
+            .background(Color(uiColor:UIColor(rgb:p.palette.chromeHex)).opacity(0.96),in:RoundedRectangle(cornerRadius:18))
+            .overlay(RoundedRectangle(cornerRadius:18).strokeBorder(.white.opacity(0.18),lineWidth:1))
             .padding(.horizontal,8).padding(.vertical,5)
             .disabled(transitioning)
             if browser.busy {ProgressView().progressViewStyle(.linear)}
@@ -678,7 +685,7 @@ struct BrowserScreen:View {
                 .id(browser.profileID)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .allowsHitTesting(!transitioning)
-        }
+        }.background(Color(uiColor:UIColor(rgb:p.palette.chromeHex)).ignoresSafeArea(edges:.top))
     }
 }
 struct AccountScreen:View {
@@ -819,11 +826,8 @@ struct SettingsScreen:View {
                             }
                         }
 
-                        settingsCard(title:"حجم العرض",subtitle:"تُحفظ نسبة مستقلة للوضع المكتبي.",icon:"textformat.size") {
-                            HStack { Text("الحجم"); Spacer(); Text("\(Int(p.scale*100))٪").monospacedDigit().foregroundStyle(.secondary) }
-                            Slider(value:Binding(get:{p.scale},set:{p.setScale($0)}),in:0.5...1.2,step:0.05).tint(p.palette.color)
-                            Button("استعادة الحجم 100٪"){withAnimation(.snappy){p.setScale(1)}}.font(.subheadline.weight(.semibold))
-                            Toggle("الوضع المكتبي",isOn:$p.desktop).tint(p.palette.color)
+                        settingsCard(title:"عرض الموقع",subtitle:"اختر عرض الموقع المعتاد أو نسخة سطح المكتب.",icon:"rectangle.inset.filled") {
+                            Toggle("عرض نسخة سطح المكتب",isOn:$p.desktop).tint(p.palette.color)
                         }
 
                         settingsCard(title:"الزجاج والتنقل",subtitle:"عاين تأثير الزجاج واضبط وضوح لونه.",icon:"drop.halffull") {

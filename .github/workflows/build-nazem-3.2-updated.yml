@@ -1,4 +1,4 @@
-name: Build Nazem 3.6 — verified multi-student saves
+name: Build Nazem 3.8 — layout and attendance clarity
 
 on:
   workflow_dispatch:
@@ -6,6 +6,7 @@ on:
     branches:
       - codex/nazem-3.2-device-redesign
       - codex/nazem-3.6-bulk-save
+      - codex/nazem-3.8-layout
 
 permissions:
   contents: read
@@ -36,6 +37,6 @@ jobs:
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: ناظم 36
-          path: ناظم 36.ipa
+          name: ناظم 38
+          path: ناظم 38.ipa
           if-no-files-found: error
