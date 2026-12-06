@@ -138,6 +138,23 @@
       }
     }, 180);
   }, {capture:true, passive:true});
+  // Claim the user's first tap at the DOM boundary. This is more reliable than
+  // waiting for a native long-press recognizer and prevents the site popup from
+  // becoming the first visible menu. The native picker still commits the site's
+  // own option, so Vue and the original page state remain authoritative.
+  document.addEventListener('click', event => {
+    const pending = candidate;
+    if (!event.isTrusted || active || !pending || pending.href !== location.href ||
+        !pending.target.isConnected || disabled(pending.target) ||
+        (!pending.select && destructive.test(label(pending.target)))) return;
+    const hit = event.target;
+    if (!(pending.target === hit || pending.target.contains?.(hit) ||
+          pending.opener?.contains?.(hit) || pending.target.contains?.(hit?.closest?.('input')))) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    pending.target.removeAttribute('data-nz-glass-eligible');
+    notify({kind:'activate',token:pending.token});
+  }, true);
   document.addEventListener('selectstart', event => {
     if (event.target.closest?.('[data-nz-glass-eligible]') &&
         !event.target.closest(excluded) &&

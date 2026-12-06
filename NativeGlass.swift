@@ -36,6 +36,10 @@ import WebKit
             return
         }
         guard let token = body["token"] as? String, token.count <= 80 else { return }
+        if kind == "activate" {
+            host.activate(token: token)
+            return
+        }
         if kind == "cancel" {
             host.cancelInteraction(for: token)
             return
@@ -239,17 +243,22 @@ struct NativeGlassSurface: UIViewRepresentable {
         candidate = nil
     }
 
+    func activate(token: String) {
+        guard active, isTrustedPage, self.token == nil,
+              let candidate, candidate.token == token else { return }
+        self.token = token
+        lastTouch = candidate.position
+        firstTouch = candidate.position
+        resetCandidate()
+        invoke("begin", token: token) { [weak self] value in
+            self?.receiveMenu(value, token: token, attempt: 0)
+        }
+    }
+
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         if gestureRecognizer === tap {
             guard active, !UIAccessibility.isVoiceOverRunning, isTrustedPage else { return false }
-            if panel != nil { return true }
-            guard token == nil else { return false }
-            guard let candidate, let web = webView,
-                  ProcessInfo.processInfo.systemUptime - candidate.time <= 0.8 else { return false }
-            let pan = web.scrollView.panGestureRecognizer.state
-            guard pan == .possible || pan == .failed else { return false }
-            let point = gestureRecognizer.location(in: web)
-            return hypot(point.x - candidate.position.x, point.y - candidate.position.y) <= 24
+            return panel != nil
         }
         guard gestureRecognizer === press else { return super.gestureRecognizerShouldBegin(gestureRecognizer) }
         if panel != nil, token != nil {
@@ -293,13 +302,7 @@ struct NativeGlassSurface: UIViewRepresentable {
             }
             return
         }
-        guard let candidate else { return }
-        token = candidate.token
-        firstTouch = finger
-        resetCandidate()
-        invoke("begin", token: candidate.token) { [weak self] value in
-            self?.receiveMenu(value, token: candidate.token, attempt: 0)
-        }
+        // Openers are activated by the captured DOM click bridge.
     }
 
     @objc private func longPressed(_ recognizer: UILongPressGestureRecognizer) {
