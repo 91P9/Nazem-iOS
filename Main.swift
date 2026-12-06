@@ -695,7 +695,9 @@ struct BrowserScreen:View {
             .disabled(transitioning)
             if browser.busy {ProgressView().progressViewStyle(.linear)}
             if let error=browser.error {Text(error).font(.caption).padding(8);Button("إعادة المحاولة",action:reload).disabled(transitioning)}
-            NativeGlassSurface(web: browser.web, touchRelay: browser.glassTouchRelay, active: glassGesturesActive)
+            NativeGlassSurface(web: browser.web, touchRelay: browser.glassTouchRelay,
+                               active: glassGesturesActive, glassOpacity: p.opacity,
+                               glassTint: UIColor(rgb: p.palette.hex))
                 .id(browser.profileID)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .allowsHitTesting(!transitioning)

@@ -92,7 +92,10 @@ function load({origin = 'https://nazem-plus.com', topLevel = true} = {}) {
     flush() { for (const frame of frames.splice(0)) frame(); },
     tick() { for (const timer of timers.splice(0)) timer(); },
     press(el) {
-      docEvents.get('pointerdown')({pointerType:'touch', pointerId:1, isPrimary:true, target:el, clientX:15, clientY:25});
+      const event = {pointerType:'touch', pointerId:1, isPrimary:true, target:el, clientX:15, clientY:25,
+        prevented:false, stopped:false, preventDefault(){this.prevented=true;}, stopImmediatePropagation(){this.stopped=true;}};
+      docEvents.get('pointerdown')(event);
+      this.lastPointer = event;
       return messages.at(-1)?.token;
     }
   };
@@ -191,6 +194,38 @@ assert.equal(targetItem.clicked, 0);
 const search = opener.add(element());
 search.tagName = 'INPUT';
 assert.equal(popupFixture.press(search), undefined, 'text editing retains its original interaction');
+
+const nativeSelectFixture = load();
+const nativeSelect = nativeSelectFixture.root.add(element('', [], {id:'native-select'}));
+nativeSelect.tagName = 'SELECT';
+nativeSelect.selectedIndex = 0;
+nativeSelect.options = [element('الحسابية', ['OPTION']), element('بطاقة الموظف', ['OPTION'])];
+nativeSelect.options.forEach((option, index) => { option.index = index; option.value = String(index); nativeSelect.add(option); });
+const selectToken = nativeSelectFixture.press(nativeSelect);
+assert.equal(nativeSelectFixture.lastPointer.prevented, true, 'cancel iOS WebKit’s opaque native select sheet at pointerdown');
+assert.equal(nativeSelectFixture.lastPointer.stopped, true);
+assert.equal(nativeSelectFixture.messages.at(-1).kind, 'activate', 'open the glass picker from the first tap');
+const selectModel = nativeSelectFixture.bridge.begin(selectToken);
+assert.equal(selectModel.items.length, 2);
+nativeSelectFixture.docEvents.get('pointerup')({pointerId:1});
+assert.equal(nativeSelectFixture.messages.at(-1).kind, 'released', 'the original select-opening tap is retired before the next choice');
+assert.equal(nativeSelectFixture.bridge.choose(selectToken, 1), true);
+assert.equal(nativeSelect.selectedIndex, 1);
+assert.deepEqual(nativeSelect.events, ['input', 'change']);
+
+const drawerFixture = load();
+const drawer = drawerFixture.root.add(element('', ['.v-navigation-drawer']));
+drawer.visible = false;
+const drawerItem = drawer.add(element('الخطط التعليمية', ['.v-list-item']));
+const drawerButton = drawerFixture.root.add(element('☰', ['.v-app-bar__nav-icon']));
+drawerButton.tagName = 'BUTTON';
+drawerButton.clickHandler = () => { drawer.visible = !drawer.visible; };
+const drawerToken = drawerFixture.press(drawerButton);
+const drawerModel = drawerFixture.bridge.begin(drawerToken);
+assert.equal(drawerModel.items[0].label, 'الخطط التعليمية');
+assert.equal(drawerFixture.bridge.present(drawerToken), true);
+assert.equal(drawer.getAttribute('data-nz-glass-holding'), '');
+assert.equal(drawerItem.clicked, 0, 'the site drawer remains unchanged until a glass item is selected');
 
 const slot = opener.add(element('', ['.v-select__slot']));
 const readonlyInput = slot.add(element('', [], {'readonly':''}));

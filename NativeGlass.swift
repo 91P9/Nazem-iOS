@@ -40,6 +40,10 @@ import WebKit
             host.activate(token: token)
             return
         }
+        if kind == "released" {
+            host.openingTouchReleased(token: token)
+            return
+        }
         if kind == "cancel" {
             host.cancelInteraction(for: token)
             return
@@ -60,17 +64,21 @@ struct NativeGlassSurface: UIViewRepresentable {
     let web: WKWebView
     let touchRelay: GlassTouchRelay
     var active = true
+    var glassOpacity = 0.35
+    var glassTint = UIColor.systemBlue
 
     func makeUIView(context: Context) -> NativeGlassHostView {
         let view = NativeGlassHostView()
         view.attach(web, relay: touchRelay)
         view.setActive(active)
+        view.setGlassStyle(opacity: glassOpacity, tint: glassTint)
         return view
     }
 
     func updateUIView(_ view: NativeGlassHostView, context: Context) {
         if view.webView !== web { view.attach(web, relay: touchRelay) }
         view.setActive(active)
+        view.setGlassStyle(opacity: glassOpacity, tint: glassTint)
     }
 
     static func dismantleUIView(_ view: NativeGlassHostView, coordinator: ()) {
@@ -135,7 +143,10 @@ struct NativeGlassSurface: UIViewRepresentable {
     private var tap: UITapGestureRecognizer?
     private var webConstraints: [NSLayoutConstraint] = []
     private var active = true
+    private var glassOpacity = 0.35
+    private var glassTint = UIColor.systemBlue
     private var candidate: Candidate?
+    private var pendingActivationTap: String?
     private var token: String?
     private var panel: UIView?
     private var scroller: UIScrollView?
@@ -220,6 +231,11 @@ struct NativeGlassSurface: UIViewRepresentable {
         if !enabled { cancelInteraction() }
     }
 
+    func setGlassStyle(opacity: Double, tint: UIColor) {
+        glassOpacity = min(1, max(0, opacity))
+        glassTint = tint
+    }
+
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if window == nil { cancelInteraction() }
@@ -247,11 +263,19 @@ struct NativeGlassSurface: UIViewRepresentable {
         guard active, isTrustedPage, self.token == nil,
               let candidate, candidate.token == token else { return }
         self.token = token
+        pendingActivationTap = token
         lastTouch = candidate.position
         firstTouch = candidate.position
         resetCandidate()
         invoke("begin", token: token) { [weak self] value in
             self?.receiveMenu(value, token: token, attempt: 0)
+        }
+    }
+
+    func openingTouchReleased(token: String) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) { [weak self] in
+            guard self?.pendingActivationTap == token else { return }
+            self?.pendingActivationTap = nil
         }
     }
 
@@ -292,6 +316,10 @@ struct NativeGlassSurface: UIViewRepresentable {
         let finger = recognizer.location(in: self)
         lastTouch = finger
         if panel != nil {
+            if pendingActivationTap == token {
+                pendingActivationTap = nil
+                return
+            }
             if let token, let index = index(at: finger), let web = webView {
                 Self.invoke(on: web, "choose", token: token, choice: options[index].id) { [weak web] outcome in
                     if outcome as? Bool != true, let web { Self.invoke(on: web, "dismiss", token: token) }
@@ -308,10 +336,12 @@ struct NativeGlassSurface: UIViewRepresentable {
     @objc private func longPressed(_ recognizer: UILongPressGestureRecognizer) {
         guard isTrustedPage else { cancelInteraction(); return }
         let finger = recognizer.location(in: self)
+        let previousTouch = lastTouch
         lastTouch = finger
         switch recognizer.state {
         case .began:
             if panel != nil, token != nil {
+                pendingActivationTap = nil
                 firstTouch = finger
                 hasDragged = false
                 updateHovered(at: finger)
@@ -326,6 +356,21 @@ struct NativeGlassSurface: UIViewRepresentable {
             }
         case .changed:
             if hypot(finger.x - firstTouch.x, finger.y - firstTouch.y) > 4 { hasDragged = true }
+            // A held finger scrolls the presented list directly, matching the
+            // account chooser gesture. Keep selection attached to the item now
+            // under the finger while recycling only the visible rows.
+            if hasDragged, let panel, let list = scroller, let layout {
+                let previous = panel.convert(previousTouch, from: self)
+                let current = panel.convert(finger, from: self)
+                let inside = panel.bounds.insetBy(dx: 0, dy: 0)
+                if inside.contains(previous), inside.contains(current), maxOffset(in: list) > 0 {
+                    let delta = layout.horizontal ? previous.x - current.x : previous.y - current.y
+                    let offset = layout.horizontal ? list.contentOffset.x : list.contentOffset.y
+                    let next = max(0, min(maxOffset(in: list), offset + delta))
+                    if layout.horizontal { list.contentOffset.x = next } else { list.contentOffset.y = next }
+                    renderVisibleRows()
+                }
+            }
             updateHovered(at: finger)
             updateEdgeClock()
         case .ended:
@@ -428,6 +473,8 @@ struct NativeGlassSurface: UIViewRepresentable {
         background.clipsToBounds = true
         background.isUserInteractionEnabled = false
         background.accessibilityElementsHidden = true
+        background.layer.borderWidth = 0.75
+        background.layer.borderColor = UIColor.label.withAlphaComponent(0.16 + glassOpacity * 0.10).cgColor
 
         let content: UIView
         if #available(iOS 26.0, *) {
@@ -436,6 +483,7 @@ struct NativeGlassSurface: UIViewRepresentable {
             background.addSubview(container)
             let glass = UIGlassEffect()
             glass.isInteractive = true
+            glass.tintColor = glassTint.withAlphaComponent(0.08 + glassOpacity * 0.32)
             let surface = UIVisualEffectView(effect: glass)
             surface.frame = container.bounds
             container.contentView.addSubview(surface)
@@ -443,6 +491,7 @@ struct NativeGlassSurface: UIViewRepresentable {
         } else {
             let material = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
             material.frame = background.bounds
+            material.backgroundColor = glassTint.withAlphaComponent(0.04 + glassOpacity * 0.12)
             background.addSubview(material)
             content = material.contentView
         }
@@ -461,9 +510,11 @@ struct NativeGlassSurface: UIViewRepresentable {
         if #available(iOS 26.0, *) {
             let effect = UIGlassEffect()
             effect.isInteractive = true
+            effect.tintColor = glassTint.withAlphaComponent(0.12 + glassOpacity * 0.34)
             selection = UIVisualEffectView(effect: effect)
         } else {
             selection = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
+            selection.backgroundColor = glassTint.withAlphaComponent(0.10 + glassOpacity * 0.18)
         }
         selection.layer.cornerRadius = 17
         selection.clipsToBounds = true
@@ -600,8 +651,8 @@ struct NativeGlassSurface: UIViewRepresentable {
         guard let index, let lens, let layout else { lens?.alpha = 0; return }
         feedback.selectionChanged()
         let frame = layout.frame(at: layout.visualIndex(index, count: options.count)).insetBy(dx: 1, dy: 1)
-        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.10, delay: 0,
-                       options: [.beginFromCurrentState, .allowUserInteraction]) {
+        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.075, delay: 0,
+                       options: [.beginFromCurrentState, .allowUserInteraction, .curveLinear]) {
             lens.frame = frame
             lens.alpha = 1
         }
@@ -621,6 +672,7 @@ struct NativeGlassSurface: UIViewRepresentable {
     private func clear(animated: Bool) {
         resetCandidate()
         token = nil
+        pendingActivationTap = nil
         scrollClock?.invalidate()
         scrollClock = nil
         lastFrameTime = nil

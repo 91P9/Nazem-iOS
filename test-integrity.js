@@ -17,6 +17,9 @@ assert.deepEqual([...main.matchAll(/Palette\(id:"([^"]+)"/g)].map(match => match
 assert.match(main, /if #available\(iOS 26\.0, \*\)[\s\S]+\.glassEffect\(/);
 assert.match(native, /if #available\(iOS 26\.0, \*\)[\s\S]+UIGlassContainerEffect\(\)/);
 assert.match(native, /UIGlassEffect\(\)/);
+assert.match(native, /glass\.tintColor\s*=\s*glassTint\.withAlphaComponent/);
+assert.match(native, /glassOpacity\s*=\s*min\(1, max\(0, opacity\)\)/);
+assert.match(main, /glassOpacity:\s*p\.opacity,[\s\S]{0,100}glassTint:\s*UIColor\(rgb:\s*p\.palette\.hex\)/);
 assert.match(native, /dismantleUIView[\s\S]+view\.detach\(\)/);
 assert.match(native, /case \.ended:[\s\S]{0,400}index\(at: finger\)/);
 assert.match(native, /override func gestureRecognizerShouldBegin/);
