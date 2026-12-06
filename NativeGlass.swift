@@ -162,7 +162,6 @@ struct NativeGlassSurface: UIViewRepresentable {
     private var hasDragged = false
     private var scrollClock: CADisplayLink?
     private var lastFrameTime: CFTimeInterval?
-    private var webWasScrollable: Bool?
     private let feedback = UISelectionFeedbackGenerator()
 
     var isTrustedPage: Bool {
@@ -555,8 +554,6 @@ struct NativeGlassSurface: UIViewRepresentable {
         }
         renderVisibleRows()
         addSubview(background)
-        webWasScrollable = webView?.scrollView.isScrollEnabled
-        webView?.scrollView.isScrollEnabled = false
         feedback.prepare()
         updateHovered(at: lastTouch)
         updateEdgeClock()
@@ -693,8 +690,6 @@ struct NativeGlassSurface: UIViewRepresentable {
         scrollClock?.invalidate()
         scrollClock = nil
         lastFrameTime = nil
-        if let webWasScrollable { webView?.scrollView.isScrollEnabled = webWasScrollable }
-        webWasScrollable = nil
         let previous = panel
         panel = nil
         presentationSize = nil
