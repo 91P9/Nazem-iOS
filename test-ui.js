@@ -69,14 +69,16 @@ function fixture(){
   card.dataset.studentId=101;
   page.append(card);
   const day={id:7}, recitationDay={id:8}, masteryDay={id:9};
+  const secondDay={id:7};
   const item={id:21,type:'revision'}, recitation={id:22,type:'recitation'}, mastery={id:23,type:'mastery'};
+  const secondItem={id:24,type:'mastery'};
   let rejectDay=false, rejectDayId=7, readAvailable=true, readCount=0, otherAlsoAttendance=false;
   const dayResult={accepted:true};
   const failure=new Error('simulated lost response');
   const records=new Map();
   function record(){
     const key=currentUser.id+'/'+app.selectedHalaqaId+'/'+app.selectedDate;
-    if(!records.has(key))records.set(key,{attendance:'2',secondAttendance:'2',verses:{7:2,8:3,9:4},other:5});
+    if(!records.has(key))records.set(key,{attendance:'2',secondAttendance:'2',verses:{7:2,8:3,9:4},secondVerses:{},other:5});
     return records.get(key);
   }
 
@@ -100,7 +102,7 @@ function fixture(){
       this.fetchFollowUpApiError=null;
       this.followUp={students:[student,secondStudent]};
       this.attendanceStatus={101:server.attendance,102:server.secondAttendance};
-      this.dayForms=Object.fromEntries(Object.entries(server.verses).map(([id,verse])=>[id,{verse,saving:false}]));
+      this.dayForms=Object.fromEntries(Object.entries({...server.verses,...server.secondVerses}).map(([id,verse])=>[id,{verse,saving:false}]));
       this.otherForms={101:{3:server.other}};
     },
     $toast:{success(){}},
@@ -118,13 +120,12 @@ function fixture(){
       },
       async saveDay(person,planItem,value){
         assert.equal(this,app);
-        assert.equal(person,student);
         const reply={data:{status:true}};
         if(reply.data.status){
           this.dayMetricsPayload(planItem,value);
-          operations.push(['day',value.id,this.dayForm(value).verse,currentUser.id]);
+          operations.push(['day',person.student_id,value.id,this.dayForm(value).verse,currentUser.id]);
           if(value.id===rejectDayId&&rejectDay===true)throw failure;
-          record().verses[value.id]=this.dayForm(value).verse;
+          (person.student_id===101?record().verses:record().secondVerses)[value.id]=this.dayForm(value).verse;
           if(value.id===rejectDayId&&rejectDay==='after-commit')throw failure;
           this.$toast.success();
           await this.loadFollowUp();
@@ -206,7 +207,7 @@ function fixture(){
   }
 
   return {
-    api,app,student,secondStudent,item,day,recitation,recitationDay,mastery,masteryDay,operations,record,dayResult,render,vars,viewport,card,
+    api,app,student,secondStudent,item,day,recitation,recitationDay,mastery,masteryDay,secondItem,secondDay,operations,record,dayResult,render,vars,viewport,card,
     get bar(){return document.getElementById('nz-batchbar');},
     setReadAvailable(value){readAvailable=value;},
     rejectDay(value,id=7){rejectDay=value;rejectDayId=id;},
@@ -258,7 +259,8 @@ async function check(){
   assert.equal(operations.length,0,'default staging never writes');
   assert.match(render().hint.textContent,/5/);
   assert.equal(f.bar.hidden,false);
-  assert.doesNotMatch(f.bar.children.map(child=>child.textContent).join(' '),/Test Student|تجهيز/);
+  assert.match(f.bar.children.map(child=>child.textContent).join(' '),/Test Student.*المراجعة/);
+  assert.match(f.bar.children.map(child=>child.textContent).join(' '),/الحضور.*جاهز للحفظ/);
   f.setPopup(true);
   assert.equal(f.bar.hidden,true);
   f.setPopup(false);
@@ -272,7 +274,7 @@ async function check(){
   await immediate.click();
   await saving;
   assert.equal(api.isSaving(),false);
-  assert.deepEqual(operations,[['day',7,6,'teacher-a']]);
+  assert.deepEqual(operations,[['day',101,7,6,'teacher-a']]);
   assert.equal(api.pendingCount(),4);
   assert.equal(f.reads(),1);
 
@@ -281,10 +283,10 @@ async function check(){
   assert.equal(navigation,false);
   await render().save.click();
   assert.deepEqual(operations.slice(1),[
-    ['day',8,7,'teacher-a'],['day',9,8,'teacher-a'],['other',10,'teacher-a'],['attendance','4','teacher-a']
+    ['day',101,8,7,'teacher-a'],['day',101,9,8,'teacher-a'],['other',10,'teacher-a'],['attendance','4','teacher-a']
   ]);
   assert.equal(api.pendingCount(),0);
-  assert.equal(f.reads(),2,'compatible batch refreshes once after all writes');
+  assert.equal(f.reads(),5,'batch verifies each independent write against a fresh site readback');
 
   // An official cascading attendance write counts as the same attempt.
   f.setOtherAlsoAttendance(true);
@@ -308,7 +310,7 @@ async function check(){
   start=operations.length;
   await render().save.click();
   assert.deepEqual(operations.slice(start),[
-    ['day',7,12,'teacher-a'],['day',8,13,'teacher-a'],['other',15,'teacher-a']
+    ['day',101,7,12,'teacher-a'],['day',101,8,13,'teacher-a'],['other',15,'teacher-a']
   ]);
   assert.equal(api.pendingCount(),1);
   assert.equal(render().save.disabled,true);
@@ -394,6 +396,30 @@ async function check(){
   assert.equal(f.record().secondAttendance,'4');
   assert.equal(api.pendingCount(),0);
 
+  // Attendance is a valid save on its own, even when that student has no plan rows.
+  await app.setAttendanceStatus(f.secondStudent,'3');
+  start=operations.length;
+  await render().save.click();
+  assert.deepEqual(operations.slice(start),[['attendance','3','teacher-a']]);
+  assert.equal(f.record().secondAttendance,'3');
+  assert.equal(api.pendingCount(),0);
+
+  // A plan and attendance for a second student are saved as separate rows,
+  // and the completed report names each row instead of showing one toast only.
+  f.app.dayForms[7].verse=16;
+  await f.app.saveDay(f.secondStudent,f.secondItem,f.secondDay);
+  await f.app.setAttendanceStatus(f.secondStudent,'5');
+  start=operations.length;
+  await render().save.click();
+  assert.deepEqual(operations.slice(start),[
+    ['day',102,7,16,'teacher-a'],['attendance','5','teacher-a']
+  ]);
+  assert.equal(f.record().secondVerses[7],16);
+  assert.equal(f.record().secondAttendance,'5');
+  assert.equal(api.pendingCount(),0);
+  assert.match(render().hint.textContent,/Second Test Student/);
+  assert.match(render().hint.textContent,/تم حفظ/);
+
   // An unsupported session keeps the site's handlers. A previously wrapped
   // component can no longer execute stale writes after identity disappears.
   f.setUser(null);
@@ -406,6 +432,6 @@ async function check(){
   assert.equal(await unsupported.app.saveDay(unsupported.student,unsupported.item,unsupported.day),unsupported.dayResult);
   assert.equal(unsupported.operations.length,1);
 
-  console.log('PASS: offline default drafts for all activities and attendance, one-read batch, independent save, partial and lost responses, scoped refresh and rollback');
+  console.log('PASS: separate multi-student batch writes, per-row site readback and report, independent save, partial and lost responses, scoped refresh and rollback');
 }
 check().catch(error=>{console.error(error);process.exitCode=1;});

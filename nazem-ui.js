@@ -246,7 +246,8 @@ html.nz-v2 :is(.nz-batchbar,.nz-individual-actions) button:disabled {
   color:var(--nz-muted); background:var(--nz-card); border:1px dashed var(--nz-outline);
 }
 html.nz-v2 .nz-batchstatus {
-  grid-column:1 / -1; color:var(--nz-ink); font-size:max(.875rem,calc(.9375rem * var(--nz-scale,1))); line-height:1.5; font-weight:600;
+  grid-column:1 / -1; color:var(--nz-ink); font-size:max(.875rem,calc(.9375rem * var(--nz-scale,1)));
+  line-height:1.55; font-weight:600; white-space:pre-line;
 }
 html.nz-v2 .nz-individual-actions {max-width:100%; margin-block:8px; direction:rtl;}
 html.nz-v2 .nz-individual-summary {width:fit-content; max-width:100%; cursor:pointer;}
@@ -488,6 +489,7 @@ html.nz-v2 .nz-has-search {position:relative;}
   const has=(obj,key)=>Object.prototype.hasOwnProperty.call(obj||{},key);
   const copy=value=>JSON.parse(JSON.stringify(value));
   let busy=false, batchStatus='', batchTimer=null, statusTimer=null, restoreScroll=null, activeBar=null;
+  let batchReport=[];
   const recentResults=new Map();
   const scrollDocument=Math.random().toString(36);
   let scrollIntent=0;
@@ -621,6 +623,7 @@ html.nz-v2 .nz-has-search {position:relative;}
   }
 
   function observed(base,entry,compareAttendance=true){
+    if(entry.serverAccepted===true)return true;
     if(!base)return false;
     if(entry.kind==='saveAttendance')return has(base.attendance,entry.sid)&&String(base.attendance[entry.sid])===entry.attendance;
     if(entry.kind==='saveDay')return has(base.day,entry.dayId)&&stableForm(base.day[entry.dayId])===stableForm(entry.form);
@@ -654,6 +657,7 @@ html.nz-v2 .nz-has-search {position:relative;}
     if(entry.sid!==null)recentResults.get(key)?.delete(entry.sid);
     const existing=queues.get(key)?.get(entry.key);
     clearTimeout(statusTimer);
+    batchReport=[];
     if(existing?.uncertain){
       batchStatus='تحقق من نتيجة الحفظ السابق أولاً.';
     }else if(observed(baselinesFor(installed.get(vm),key),entry,false)){
@@ -761,7 +765,17 @@ html.nz-v2 .nz-has-search {position:relative;}
             matching.uncertain=true;
             write.related.push(matching);
           }
-          return state.original[name].apply(this,args);
+          const previousKind=write.currentKind;
+          write.currentKind=name;
+          try{
+            const result=state.original[name].apply(this,args);
+            if(result&&typeof result.then==='function')return Promise.resolve(result).finally(()=>{write.currentKind=previousKind;});
+            write.currentKind=previousKind;
+            return result;
+          }catch(error){
+            write.currentKind=previousKind;
+            throw error;
+          }
         }
         if(busy)return;
         if(!currentKey||!baselinesFor(state,currentKey)){
@@ -817,7 +831,7 @@ html.nz-v2 .nz-has-search {position:relative;}
   async function executeEntry(vm,key,entry,defer=false){
     const state=installed.get(vm);
     if(!active(vm,key))return {failed:true,related:[]};
-    const write={key,entry,defer,calledAttendance:false,related:[]};
+    const write={key,entry,defer,calledAttendance:false,related:[],currentKind:entry.kind,successKinds:new Set()};
     const version=state.readVersion;
     if(entry.kind==='saveOther'){
       const attendance=String(vm.attendanceOf(entry.args[0]));
@@ -825,25 +839,44 @@ html.nz-v2 .nz-has-search {position:relative;}
     }
     entry.uncertain=true;
     put(key,entry);
+    const toast=vm.$toast, originalSuccess=toast?.success;
+    let toastWrapper=null;
+    if(typeof originalSuccess==='function'){
+      toastWrapper=function(...args){
+        write.successKinds.add(write.currentKind||entry.kind);
+        return originalSuccess.apply(this,args);
+      };
+      try{toast.success=toastWrapper;}catch(_){toastWrapper=null;}
+    }
     state.write=write;
-    let result,failed=false;
+    let result,rejected=false,threw=false;
     try{
       result=await state.original[entry.kind].apply(vm,entry.args);
-      failed=result===false||result?.data?.status===false;
-      if(entry.kind==='completeLate'&&!failed&&result?.data?.status===true)entry.serverAccepted=true;
+      rejected=result===false||result?.data?.status===false;
+      if(!rejected&&(result?.data?.status===true||write.successKinds.has(entry.kind)))entry.serverAccepted=true;
     }catch(_){
-      failed=true;
+      threw=true;
     }finally{
       state.write=null;
+      if(toastWrapper&&toast?.success===toastWrapper)toast.success=originalSuccess;
     }
-    if(!defer&&active(vm,key)){
+    for(const related of write.related){
+      if(write.successKinds.has('saveAttendance'))related.serverAccepted=true;
+    }
+    if(entry.serverAccepted===true)confirmObserved(vm,key,[entry]);
+    for(const related of write.related)if(related.serverAccepted===true)confirmObserved(vm,key,[related]);
+    if(active(vm,key)){
       if(state.readVersion===version)await refresh(vm,key);
       if(state.readVersion!==version){
-        confirmObserved(vm,key,[entry,...write.related]);
+        // A lost response may still have committed. Only a fresh readback that
+        // matches the submitted value can clear the uncertain row; explicit
+        // server rejection always keeps it pending.
+        if(!rejected)confirmObserved(vm,key,[entry,...write.related]);
         replayDrafts(vm,key);
       }
     }
-    return {result,failed,related:write.related,confirmed:queues.get(key)?.get(entry.key)!==entry};
+    return {result,failed:rejected||threw,rejected,related:write.related,
+      confirmed:queues.get(key)?.get(entry.key)!==entry};
   }
 
   function confirmObserved(vm,key,entries){
@@ -887,9 +920,13 @@ html.nz-v2 .nz-has-search {position:relative;}
       applyEntry(vm,entry);
       if(entry.sid!==null)noteStudentResult(key,entry.sid,'جارٍ حفظ التغيير…');
       const outcome=await executeEntry(vm,key,entry);
+      const message=outcome.confirmed?savedMessage(entry):outcome.rejected?
+        'رفض الموقع الحفظ؛ بقي التغيير معلقاً':'أُرسل الحفظ؛ يلزم التحقق من سجل الموقع';
+      batchReport=[`${entryName(entry)} · ${message}`];
       if(entry.sid!==null)noteStudentResult(key,entry.sid,outcome.confirmed?
-        'تم تأكيد الحفظ من سجل الموقع':'أُرسل الحفظ؛ يلزم التحقق من سجل الموقع');
-      showStatus(outcome.confirmed?'تم تأكيد التغيير من سجل الموقع.':'توجد نتيجة حفظ تحتاج إلى التحقق.',outcome.confirmed);
+        savedMessage(entry):outcome.rejected?'رفض الموقع الحفظ':'أُرسل الحفظ؛ يلزم التحقق من سجل الموقع');
+      showStatus(outcome.confirmed?savedMessage(entry)+'.':outcome.rejected?
+        'رفض الموقع الحفظ؛ بقي التغيير معلقاً.':'توجد نتيجة حفظ تحتاج إلى التحقق.',outcome.confirmed);
     }finally{
       busy=false;
       if(active(vm,key))restore(pos);
@@ -901,12 +938,15 @@ html.nz-v2 .nz-has-search {position:relative;}
     const vm=getVue(), key=contextKey(vm), queue=queues.get(key);
     if(busy||!queue||[...queue.values()].some(entry=>entry.uncertain))return;
     const entries=[...queue.values()].sort((a,b)=>(a.kind==='saveAttendance')-(b.kind==='saveAttendance'));
-    if(!confirm(`إرسال ${entries.length} تغييرًا إلى خادم الجمعية للحساب والخطة المفتوحين؟`))return;
+    const studentCount=new Set(entries.map(entry=>entry.sid).filter(sid=>sid!==null)).size;
+    const studentLabel=studentCount===1?'طالب واحد':studentCount===2?'طالبان':`${studentCount} طلاب`;
+    if(!confirm(`إرسال ${entries.length} عملية تخص ${studentLabel} إلى خادم الجمعية؟`))return;
     busy=true;
     const pos=position();
     const {deferrable}=installed.get(vm);
-    const defer=entries.every(({kind})=>deferrable[kind]&&(kind!=='saveOther'||deferrable.saveAttendance));
     const submitted=new Set();
+    const results=[];
+    batchReport=[];
     renderBatch();
     try{
       for(const entry of entries){
@@ -914,26 +954,36 @@ html.nz-v2 .nz-has-search {position:relative;}
         if(queue.get(entry.key)!==entry||submitted.has(entry))continue;
         applyEntry(vm,entry);
         submitted.add(entry);
+        // Read back after every independent write. A single final refresh can
+        // hide partial failures and cannot identify which student's row saved.
+        const defer=!!deferrable[entry.kind]&&
+          (entry.kind!=='saveOther'||!!deferrable.saveAttendance);
         const outcome=await executeEntry(vm,key,entry,defer);
-        for(const related of outcome.related)submitted.add(related);
+        for(const related of outcome.related){
+          submitted.add(related);
+          results.push({entry:related,confirmed:queue.get(related.key)!==related,
+            message:queue.get(related.key)!==related?savedMessage(related)+' ضمن الحفظ السابق':'يحتاج إلى تحقق'});
+        }
         // Each row is an independent server operation. Keep sending the other
         // staged rows after one ambiguous response, while retaining that row as
         // uncertain so it cannot be silently retried or reported as saved.
         const name=entry.args[0]?.full_name||entry.args[0]?.student_name||entry.args[0]?.name;
-        if(outcome.confirmed)noteStudentResult(key,entry.sid,'تم تأكيد الحفظ من سجل الموقع');
-        else if(entry.sid!==null)noteStudentResult(key,entry.sid,'أُرسل الحفظ؛ يلزم التحقق من سجل الموقع');
+        const resultMessage=outcome.confirmed?savedMessage(entry):outcome.rejected?
+          'رفض الموقع الحفظ، وبقي معلقاً':'لم يتأكد بعد من سجل الموقع';
+        results.push({entry,confirmed:outcome.confirmed,message:resultMessage});
+        if(entry.sid!==null)noteStudentResult(key,entry.sid,outcome.confirmed?
+          savedMessage(entry):outcome.rejected?'رفض الموقع الحفظ':'أُرسل الحفظ؛ يلزم التحقق من سجل الموقع');
         if(name)batchStatus='حفظ '+name+' · '+submitted.size+' من '+entries.length;
+        batchReport=results.map(row=>`${entryName(row.entry)} · ${row.message}`);
         scheduleBatch();
       }
-      if(defer&&submitted.size&&await refresh(vm,key)){
-        confirmObserved(vm,key,submitted);
-        replayDrafts(vm,key);
-      }
       const remaining=queues.get(key)?.size||0;
-      const confirmed=[...submitted].filter(entry=>queue.get(entry.key)!==entry).length;
-      showStatus(remaining===0&&confirmed?'تم تأكيد حفظ جميع التغييرات من سجل الموقع.':
-        confirmed?'تم تأكيد '+confirmed+' من التغييرات؛ بقي '+remaining+' للتحقق من سجل الموقع.':
-        'أُرسلت '+submitted.size+' تغييرات؛ بقيت النتيجة بحاجة إلى التحقق من سجل الموقع.',remaining===0);
+      const confirmed=results.filter(row=>row.confirmed).length;
+      const failed=results.filter(row=>!row.confirmed).length;
+      showStatus(remaining===0&&confirmed===results.length&&results.length?
+        `أكد الموقع حفظ جميع العمليات (${confirmed}) فعلياً.`:
+        `تم تأكيد ${confirmed} من ${results.length} عملية؛ بقي ${remaining} تغييراً للمراجعة.`+
+          (failed?' تعذر تأكيد '+failed+' عملية.':''),remaining===0);
     }catch(_){
       showStatus('تعذر إكمال الحفظ الجماعي. راجع السجل والتغييرات المعلقة.');
     }finally{
@@ -1126,6 +1176,21 @@ html.nz-v2 .nz-has-search {position:relative;}
     }
   }
 
+  function entryName(entry){
+    const student=entry.args?.[0];
+    const name=student?.full_name||student?.student_name||student?.name||student?.student?.name||
+      (entry.sid!==null?'الطالب '+entry.sid:'عملية');
+    const action=entry.kind==='saveAttendance'?'الحضور':entry.kind==='saveOther'?'الخيارات الأخرى':
+      entry.kind==='completeLate'?'إكمال المتأخرات':activityTitles[entry.activity]||'الخطة';
+    return `${name} — ${action}`;
+  }
+
+  function savedMessage(entry){
+    const action=entry.kind==='saveAttendance'?'الحضور':entry.kind==='saveOther'?'الخيارات الأخرى':
+      entry.kind==='completeLate'?'إكمال المتأخرات':activityTitles[entry.activity]||'الخطة';
+    return `تم حفظ ${action} فعلياً`;
+  }
+
   function individualActions(container,vm,key,entries,includeStudent=false){
     let panel=container.querySelector('.nz-individual-actions');
     if(!entries.length){
@@ -1138,7 +1203,7 @@ html.nz-v2 .nz-has-search {position:relative;}
       panel.open=entries.some(entry=>entry.kind==='saveAttendance');
       const summary=document.createElement('summary');
       summary.className='nz-individual-summary';
-      summary.textContent='الحفظ الفردي الفوري';
+      summary.textContent=includeStudent?'إجراءات فردية إضافية':'إجراءات هذا الطالب';
       panel.append(summary);
       panel.actions=new Map();
       container.append(panel);
@@ -1235,11 +1300,19 @@ html.nz-v2 .nz-has-search {position:relative;}
     reconcile.disabled=busy;
     accept.hidden=!reviewed;
     accept.disabled=busy;
-    const count=entries.length?'التغييرات المعلقة: '+entries.length:'';
+    const studentCount=new Set(entries.map(entry=>entry.sid).filter(sid=>sid!==null)).size;
+    const studentLabel=studentCount===1?'طالب واحد':studentCount===2?'طالبان':`${studentCount} طلاب`;
+    const operationLabel=entries.length===1?'عملية واحدة':entries.length===2?'عمليتان':`${entries.length} عمليات`;
+    setText(save,`حفظ تغييرات ${studentLabel}`);
+    const count=entries.length?`معلّق: ${studentLabel} · ${operationLabel}`:'';
     const status=busy?'جارٍ الاتصال بسجل الموقع…':
       !ok&&installed.has(vm)?'تعذر تأكيد سياق الجلسة. استعد الجلسة قبل الحفظ.':
       batchStatus||(other?'توجد مسودات في سياق آخر.':'');
-    const message=[count,status].filter(Boolean).join(' · ');
+    const reportRows=batchReport.length?batchReport:entries.map(entry=>`${entryName(entry)} · جاهز للحفظ`);
+    const visibleReport=reportRows.slice(-12);
+    const omitted=reportRows.length-visibleReport.length;
+    const report=visibleReport.length?`\n${omitted?`… و${omitted} عمليات أخرى\n`:''}${visibleReport.join('\n')}`:'';
+    const message=[count,status].filter(Boolean).join(' · ')+report;
     setText(hint,message);
     bar.hasStatus=!!message;
     updateBarVisibility(bar);
@@ -1309,8 +1382,31 @@ html.nz-v2 .nz-has-search {position:relative;}
     return identifier(card.dataset.studentId??card.__vue__?.student?.student_id);
   }
 
+  function scrollTarget(){
+    const page=document.querySelector('.epf-page');
+    for(let node=page;node&&node!==document.body;node=node.parentElement){
+      let style;
+      try{style=getComputedStyle(node);}catch(_){}
+      const overflow=style?.overflowY||style?.overflow||'';
+      if(/auto|scroll|overlay/.test(overflow)&&node.scrollHeight>node.clientHeight+2)return node;
+    }
+    return document.scrollingElement||document.documentElement;
+  }
+
+  function isDocumentScroll(target){
+    return !target||target===document.scrollingElement||target===document.documentElement||target===document.body;
+  }
+
+  function scrollTop(target){return isDocumentScroll(target)?window.scrollY:Number(target.scrollTop)||0;}
+
+  function setScrollTop(target,value){
+    if(isDocumentScroll(target))window.scrollTo(0,value);
+    else target.scrollTop=value;
+  }
+
   function position(){
     const vm=getVue(), page=document.querySelector('.epf-page');
+    const target=scrollTarget(), documentScroll=isDocumentScroll(target);
     let row=null;
     for(const card of page?.querySelectorAll('.epf-student')||[]){
       const sid=cardIdentifier(card);
@@ -1321,7 +1417,7 @@ html.nz-v2 .nz-has-search {position:relative;}
       }
     }
     return {path:location.pathname,plan:identifier(vm?.planId),date:identifier(vm?.selectedDate),
-      group:groupIdentifier(vm,account()),y:window.scrollY,row,scrollDocument,scrollIntent};
+      group:groupIdentifier(vm,account()),y:scrollTop(target),row,target,documentScroll,scrollDocument,scrollIntent};
   }
 
   function restore(pos){
@@ -1341,14 +1437,16 @@ html.nz-v2 .nz-has-search {position:relative;}
       const sameScope=pos.plan===identifier(vm?.planId)&&pos.date===identifier(vm?.selectedDate)&&
         pos.group===groupIdentifier(vm,account());
       if(sameScope){
+        const target=pos.documentScroll?document.scrollingElement||document.documentElement:
+          pos.target?.isConnected===false?scrollTarget():pos.target||scrollTarget();
         let y=pos.y;
         if(pos.row){
           const cards=document.querySelector('.epf-page')?.querySelectorAll('.epf-student')||[];
           const card=[...cards].find(item=>cardIdentifier(item)===pos.row.sid);
           if(!card&&tries<6)return false;
-          if(card)y=window.scrollY+card.getBoundingClientRect().top-pos.row.top;
+          if(card)y=scrollTop(target)+card.getBoundingClientRect().top-pos.row.top;
         }
-        if(Number.isFinite(y)&&Math.abs(window.scrollY-y)>1)window.scrollTo(0,y);
+        if(Number.isFinite(y)&&Math.abs(scrollTop(target)-y)>1)setScrollTop(target,y);
         stop();
         return true;
       }
