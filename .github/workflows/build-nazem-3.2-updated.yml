@@ -2,6 +2,9 @@ name: Build Nazem 3.3
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - codex/nazem-3.2-device-redesign
 
 permissions:
   contents: read
