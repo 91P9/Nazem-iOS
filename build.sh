@@ -3,7 +3,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 project_dir="$PWD"
-ipa_name="Nazem-3.2.ipa"
+ipa_name="ناظم-بلس-32-القوائم-السلسة.ipa"
 
 for source in Main.swift NativeGlass.swift Info.plist AppIcon.png nazem-ui.js native-glass-bridge.js verify-ipa.py; do
     if [[ ! -s "$source" ]]; then
