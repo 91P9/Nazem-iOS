@@ -47,7 +47,7 @@ html.nz-v2 .v-application :is(.v-card,.epf-student,.epf-summary,.epf-item,.epf-d
 html.nz-v2 .v-application :is(.v-card,.epf-student,.epf-summary,.epf-item,.epf-day,.v-data-table,.v-sheet)
   :is(.v-select__selection,.v-input input,.v-input textarea) {opacity:1;}
 html.nz-v2 .v-application :is(.v-card,.epf-student,.epf-summary,.epf-item,.epf-day,.v-data-table,.v-sheet):not(:where(.v-app-bar,.v-navigation-drawer,.v-navigation-drawer *,.v-app-bar *,.v-menu__content *)) {
-  background-color:color-mix(in srgb,var(--nz-card) 88%,transparent)!important; color:var(--nz-ink)!important;
+  background-color:var(--nz-card)!important; color:var(--nz-ink)!important;
 }
 html.nz-v2 .v-application :is(.v-input__slot,.v-select__slot,.v-text-field__slot) {color:var(--nz-ink);}
 html.nz-v2 .v-application :is(.v-select,.v-autocomplete,.v-text-field) input::placeholder {
@@ -70,8 +70,7 @@ html.nz-v2 :is(.v-navigation-drawer,.v-navigation-drawer__content,.v-app-bar),
 html.nz-v2 .v-navigation-drawer :is(.v-sheet,.v-list,.v-card,.v-navigation-drawer__prepend,.v-navigation-drawer__append,
   .v-toolbar,.v-toolbar__content),
 html.nz-v2 .v-app-bar .v-toolbar__content {
-  background:color-mix(in srgb,var(--nz-drawer-bg) 78%,transparent)!important; color:var(--nz-nav-text)!important;
-  -webkit-backdrop-filter:blur(24px) saturate(165%); backdrop-filter:blur(24px) saturate(165%);
+  background:var(--nz-drawer-bg)!important; color:var(--nz-nav-text)!important;
   border-color:color-mix(in srgb,var(--nz-nav-text) 18%,transparent)!important;
 }
 html.nz-v2 :is(.v-navigation-drawer,.v-app-bar)
@@ -102,10 +101,9 @@ html.nz-v2 .v-app-bar :is(.v-app-bar__nav-icon,.v-btn[aria-label*="قائمة"],
 
 /* Vuetify attaches menus and dialogs outside their activator components. */
 html.nz-v2 :is(.v-menu__content,.v-menu__content .v-list,.v-dialog .v-card) {
-  background:color-mix(in srgb,var(--nz-card) 91%,transparent)!important; color:var(--nz-ink)!important;
+  background:var(--nz-card)!important; color:var(--nz-ink)!important;
   border:1px solid color-mix(in srgb,var(--nz-outline) 78%,transparent); border-radius:18px!important;
-  -webkit-backdrop-filter:blur(22px) saturate(155%); backdrop-filter:blur(22px) saturate(155%);
-  box-shadow:0 14px 38px #0003,inset 0 1px 0 #ffffff45!important;
+  box-shadow:0 10px 26px #0002!important;
 }
 html.nz-v2 .v-menu__content :is(.v-list-item,[role="option"],[role="menuitem"]) {
   --nz-menu-ink:var(--nz-ink);
@@ -127,15 +125,14 @@ html.nz-v2 .v-menu__content :is(.v-list-item__title,.v-list-item__subtitle) {
 /* Selection styling is scoped to controls, and editable fields keep ordinary touch behavior. */
 html.nz-v2 :is(button,summary,select,a[href],.v-btn,.v-select__slot,.v-autocomplete__slot,
   [aria-haspopup="menu"],[aria-haspopup="listbox"],[role="button"],[role="option"],[role="menuitem"],[role="tab"],[role="radio"],
-  .v-navigation-drawer .v-list-item,.v-menu__content .v-list-item,.v-tab,.v-radio,.epf-att,[data-nz-glass-eligible],
-  [data-nz-glass-eligible] input[readonly],.v-select input[readonly],.v-autocomplete input[readonly]) {
+  .v-navigation-drawer .v-list-item,.v-menu__content .v-list-item,.v-tab,.v-radio,.epf-att,
+  .v-select input[readonly],.v-autocomplete input[readonly]) {
   -webkit-touch-callout:none; -webkit-user-select:none; user-select:none;
 }
 html.nz-v2 :is(input:not([readonly]):not([type="radio"]):not([type="checkbox"]):not([type="range"]),
   textarea,[contenteditable]:not([contenteditable="false"])) {
   -webkit-touch-callout:default; -webkit-user-select:text; user-select:text;
 }
-html.nz-v2 [data-nz-glass-holding] {opacity:0!important; pointer-events:none!important;}
 html.nz-v2 :is(.v-tab,.v-list-item,.epf-att,.nz-batchbar button,.nz-save-attendance,.nz-search):focus-visible {
   outline:2px solid currentColor!important; outline-offset:-3px;
 }
@@ -152,7 +149,7 @@ html.nz-v2 .epf-page :is(.epf-summary,.epf-student,.epf-item,.epf-day,.epf-contr
   min-width:0; max-width:100%;
 }
 html.nz-v2 .epf-page :is(.epf-summary,.epf-student) {
-  border-radius:var(--np-radius)!important; box-shadow:0 5px 18px #0001;
+  border-radius:var(--np-radius)!important; box-shadow:0 4px 14px #0000000e;
 }
 html.nz-v2[data-nz-desktop="true"] .epf-page :is(.epf-student,.epf-summary) {padding:9px!important;}
 html.nz-v2 .epf-page :is(.epf-student__name,.epf-title,.epf-meta__value,.epf-day__range,.epf-day__actual,.epf-week-status) {
@@ -192,7 +189,7 @@ html.nz-v2 .epf-page .epf-type-tabs
 }
 html.nz-v2 .epf-page .epf-type-tabs .v-tab :is(span,.v-icon) {color:inherit!important;}
 html.nz-v2 .epf-page .epf-att {
-  min-height:48px!important; min-width:0; border:1px solid var(--nz-outline);
+  min-height:50px!important; min-width:0; border:1px solid var(--nz-outline);
   border-radius:12px; background:var(--nz-card); color:var(--nz-ink);
 }
 html.nz-v2 .epf-page .epf-att :is(.v-radio,.v-label,.epf-att__txt) {cursor:pointer;}
@@ -221,22 +218,17 @@ html.nz-v2 .v-app-bar {box-shadow:0 8px 26px #0002!important; border-bottom:1px 
 html.nz-v2 .v-navigation-drawer {box-shadow:8px 0 30px #0002!important;}
 html.nz-v2 .v-application :is(.v-card,.epf-student,.epf-summary,.epf-item,.epf-day):not(:where(.v-app-bar *,.v-navigation-drawer *)) {
   border:1px solid color-mix(in srgb,var(--nz-outline) 72%,transparent);
-  -webkit-backdrop-filter:blur(16px) saturate(145%); backdrop-filter:blur(16px) saturate(145%);
-  box-shadow:0 8px 24px #00000012,inset 0 1px 0 #ffffff55!important;
+  box-shadow:0 5px 18px #00000010!important;
 }
 html.nz-v2 :is(.v-dialog__content--active,.v-menu__content.menuable__content__active) {overscroll-behavior:contain;}
-@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
-  html.nz-v2 :is(.v-app-bar,.v-navigation-drawer,.v-menu__content,.v-dialog .v-card,.nz-batchbar) {background-color:var(--nz-drawer-bg)!important;}
-}
 
 html.nz-v2 .nz-batchbar {
   position:fixed!important; top:auto!important; bottom:0!important; inset-inline:0!important;
   width:100%!important; margin:0!important; padding:10px 12px!important;
   padding-bottom:max(10px,env(safe-area-inset-bottom))!important;
   border:1px solid color-mix(in srgb,var(--nz-outline) 65%,transparent)!important;
-  border-radius:22px 22px 0 0!important; background:color-mix(in srgb,var(--nz-card) 84%,transparent)!important; color:var(--nz-ink)!important;
-  -webkit-backdrop-filter:blur(24px) saturate(160%); backdrop-filter:blur(24px) saturate(160%);
-  box-shadow:0 -8px 30px #0002,inset 0 1px 0 #ffffff55; z-index:30!important;
+  border-radius:18px 18px 0 0!important; background:var(--nz-card)!important; color:var(--nz-ink)!important;
+  box-shadow:0 -6px 20px #00000016; z-index:30!important;
   display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); gap:8px; direction:rtl;
   max-height:46vh; overflow:auto;
 }
@@ -279,7 +271,7 @@ html.nz-v2 .nz-has-search {position:relative;}
 @media (max-width:600px) {
   html.nz-v2 .v-application .container {padding:8px!important;}
   html.nz-v2 .v-navigation-drawer {width:min(84vw,350px)!important; max-width:min(84vw,350px)!important;}
-  html.nz-v2 .epf-page .epf-students {grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));}
+  html.nz-v2 .epf-page .epf-students {grid-template-columns:minmax(0,1fr)!important; gap:10px!important;}
   html.nz-v2 .epf-page :is(.epf-summary,.epf-student,.epf-item,.epf-day) {padding-inline:10px!important;}
   html.nz-v2 .epf-page .epf-summary__head {flex-wrap:wrap; gap:8px;}
   html.nz-v2 .epf-page .epf-meta {display:grid!important; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px;}
@@ -1008,7 +1000,6 @@ html.nz-v2 .nz-has-search {position:relative;}
   const popupElements='.v-menu__content.menuable__content__active,.v-dialog__content--active,.v-navigation-drawer--is-mobile.v-navigation-drawer--open:not(.v-navigation-drawer--close),[role="dialog"][aria-modal="true"],[role="listbox"]';
 
   function popup(){
-    if(document.querySelector('[data-nz-glass-holding]'))return true;
     return [...document.querySelectorAll(popupElements)].some(element=>{
       if(element.closest('[hidden],[aria-hidden="true"]'))return false;
       const bounds=element.getBoundingClientRect();
@@ -1088,7 +1079,6 @@ html.nz-v2 .nz-has-search {position:relative;}
     if(!panel){
       panel=document.createElement('details');
       panel.className='nz-individual-actions';
-      panel.setAttribute('data-nz-no-glass','');
       const summary=document.createElement('summary');
       summary.className='nz-individual-summary';
       summary.textContent='الحفظ الفردي الفوري';
@@ -1238,7 +1228,7 @@ html.nz-v2 .nz-has-search {position:relative;}
   },true);
 
   const popupObserver=new MutationObserver(records=>{
-    if(records.some(({target,attributeName})=>attributeName==='data-nz-glass-holding'||target.matches?.(popupElements)||
+    if(records.some(({target})=>target.matches?.(popupElements)||
       target.classList?.contains('v-menu__content')||target.classList?.contains('v-dialog__content')||
       target.classList?.contains('v-navigation-drawer'))){
       const bar=document.getElementById('nz-batchbar');
@@ -1246,7 +1236,7 @@ html.nz-v2 .nz-has-search {position:relative;}
     }
   });
   popupObserver.observe(document.body||root,{subtree:true,attributes:true,
-    attributeFilter:['class','style','aria-hidden','hidden','data-nz-glass-holding']});
+    attributeFilter:['class','style','aria-hidden','hidden']});
 
   window.addEventListener('beforeunload',event=>{
     if(totalPending()||busy){event.preventDefault();event.returnValue='';}
@@ -1330,7 +1320,7 @@ html.nz-v2 .nz-has-search {position:relative;}
     form?.querySelector('input[type=text],input[type=email],input[type=tel]')?.setAttribute('autocomplete','username');
   }
 
-  window.__nazemUI={apply,position,restore,pendingCount:()=>totalPending(),isSaving:()=>busy,discardPending,refreshPreservingDrafts,accountInfo,glassActive:()=>false};
+  window.__nazemUI={apply,position,restore,pendingCount:()=>totalPending(),isSaving:()=>busy,discardPending,refreshPreservingDrafts,accountInfo};
   apply(prefs);
   loginHints();
 })();
