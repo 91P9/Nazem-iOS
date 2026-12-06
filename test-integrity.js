@@ -10,6 +10,7 @@ const ui = read('nazem-ui.js');
 const plist = read('Info.plist');
 const build = read('build.sh');
 const workflow = read('.github/workflows/build-nazem-3.2-updated.yml');
+const verifier = read('verify-ipa.py');
 
 assert.deepEqual([...main.matchAll(/Palette\(id:"([^"]+)"/g)].map(match => match[1]), ['original', 'sand', 'night', 'violet']);
 assert.doesNotMatch(main, /\.glassEffect\(|NativeGlassSurface|nazemGlassTouch|native-glass-bridge/);
@@ -22,6 +23,8 @@ assert.match(main, /إدارة الحسابات/);
 assert.match(ui, /window\.__nazemUI\s*=/);
 assert.match(plist, /<key>CFBundleShortVersionString<\/key>\s*<string>3\.6<\/string>/);
 assert.match(plist, /<key>CFBundleVersion<\/key>\s*<string>36<\/string>/);
+assert.match(verifier, /"CFBundleShortVersionString": "3\.6"/);
+assert.match(verifier, /"CFBundleVersion": "36"/);
 assert.match(plist, /<key>CFBundleDisplayName<\/key>\s*<string>ناظم<\/string>/);
 assert.match(plist, /<key>CFBundleName<\/key>\s*<string>ناظم<\/string>/);
 assert.match(plist, /<key>CFBundleIdentifier<\/key>\s*<string>com\.nazemviewer\.qa32<\/string>/);
