@@ -11,7 +11,7 @@ assert.match(swift,/pinchGestureRecognizer\?\.isEnabled = false/);
 assert.match(ui,/function selectedAttendanceDetails/);
 assert.match(ui,/afterRender\(finish\);\s*return result;/);
 assert.match(ui,/function attendanceMismatch/);
-assert.match(ui,/if\(batchTimer!==null\)return;\s*batchTimer=requestAnimationFrame/);
+assert.match(ui,/if\(batchTimer!==null\)return;\s*batchTimer=setTimeout\(\(\)=>\{/);
 assert.match(ui,/attendanceCardIndex=new Map|const index=new Map\(\)/);
 assert.match(layout,/v-data-table__mobile-row/);
 assert.match(layout,/v-tabs/);

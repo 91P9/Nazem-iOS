@@ -1183,10 +1183,10 @@ html.nz-v2 .nz-has-search {position:relative;}
 
   function scheduleBatch(){
     if(batchTimer!==null)return;
-    batchTimer=requestAnimationFrame(()=>{
+    batchTimer=setTimeout(()=>{
       batchTimer=null;
       renderBatch();
-    });
+    },16);
   }
 
   const popupElements='.v-menu__content.menuable__content__active,.v-dialog__content--active,.v-navigation-drawer--is-mobile.v-navigation-drawer--open:not(.v-navigation-drawer--close),[role="dialog"][aria-modal="true"],[role="listbox"]';
@@ -1476,7 +1476,7 @@ html.nz-v2 .nz-has-search {position:relative;}
     setText(hint,status);
     for(const entry of entries){if(entry.kind==='saveAttendance'&&!entry.uncertain){const d=selectedAttendanceDetails(entry.sid);if(d&&(!/^[2345]$/.test(d.code)||d.code===entry.attendance))entry.attendanceLabel=d.label;}}
     const reportRows=batchReport.length?batchReport:entries.map(entry=>({text:`${entryName(entry)} · ${attendanceMismatch(vm,entry)?'تعارض، راجع الاختيار':'جاهز للحفظ'}`,state:attendanceMismatch(vm,entry)?'failure':'pending'}));
-    while(report.children.length>reportRows.length)report.lastElementChild.remove();
+    while(report.children.length>reportRows.length)report.children[report.children.length-1].remove();
     reportRows.forEach((row,index)=>{
       let item=report.children[index];
       if(!item){item=document.createElement('li');report.append(item);}
