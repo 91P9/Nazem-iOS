@@ -105,7 +105,7 @@ enum PendingChanges {
             const options = viewport.content.split(',').map(value => value.trim())
               .filter(value => /^(viewport-fit|interactive-widget)\\s*=/i.test(value));
             const fixed = ['width=device-width', 'initial-scale=1', 'minimum-scale=1',
-              'maximum-scale=5', 'user-scalable=yes', ...options].join(', ');
+              'maximum-scale=1', 'user-scalable=no', ...options].join(', ');
             if (viewport.content !== fixed) viewport.content = fixed;
           };
           if (document.head) fix();
@@ -124,8 +124,8 @@ enum PendingChanges {
         web.allowsLinkPreview=false
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.scrollView.isScrollEnabled = true
-        web.scrollView.pinchGestureRecognizer?.isEnabled = true
-        web.scrollView.bouncesZoom = true
+        web.scrollView.pinchGestureRecognizer?.isEnabled = false
+        web.scrollView.bouncesZoom = false
         web.scrollView.alwaysBounceHorizontal=false
         web.scrollView.showsHorizontalScrollIndicator=false
         web.scrollView.isDirectionalLockEnabled=false

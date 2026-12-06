@@ -9,9 +9,9 @@
 /* Layout and theme tokens are shared across the embedded pages. */
 html.nz-v2 {color-scheme:light; -webkit-text-size-adjust:100%; text-size-adjust:100%;}
 html.nz-v2[data-nz-theme="night"] {color-scheme:dark;}
-/* Allow ordinary pans on both axes while suppressing pinch and double-tap zoom. */
+/* Keep page scale fixed while preserving ordinary horizontal and vertical pans. */
 html.nz-v2, html.nz-v2 body, html.nz-v2 :is(.v-application,.v-menu__content,.v-navigation-drawer,.v-dialog) {
-  touch-action:pan-x pan-y pinch-zoom;
+  touch-action:pan-x pan-y;
 }
 html.nz-v2, html.nz-v2 body, html.nz-v2 #app, html.nz-v2 .v-application {
   box-sizing:border-box; max-width:100%; width:100%; min-width:0; overflow-x:clip;
@@ -414,7 +414,7 @@ html.nz-v2 .nz-has-search {position:relative;}
         return key === 'viewport-fit' || key === 'interactive-widget';
       });
       const content = [
-        'width=device-width', 'initial-scale=1', 'minimum-scale=1', 'maximum-scale=5', 'user-scalable=yes',
+        'width=device-width', 'initial-scale=1', 'minimum-scale=1', 'maximum-scale=1', 'user-scalable=no',
         ...preservedOptions,
       ].join(',');
       if (viewport.content !== content) viewport.content = content;

@@ -238,8 +238,8 @@ async function check(){
   assert.equal(f.vars['--nz-card'],'#202226');
   assert.equal(f.vars['--nz-drawer-bg'],'#202226');
   assert.match(f.viewport.content,/width=device-width/);
-  assert.match(f.viewport.content,/maximum-scale=5/);
-  assert.match(f.viewport.content,/user-scalable=yes/);
+  assert.match(f.viewport.content,/maximum-scale=1/);
+  assert.match(f.viewport.content,/user-scalable=no/);
   assert.match(f.viewport.content,/viewport-fit=cover/);
   api.apply({desktop:false,scale:1.2,theme:'sand'});
   assert.equal(f.vars['--nz-scale'],'1.2');

@@ -32,8 +32,8 @@ assert.match(plist, /<key>UISupportedInterfaceOrientations<\/key>[\s\S]{0,180}UI
 assert.match(build, /-target arm64-apple-ios17\.0/);
 assert.doesNotMatch(build, /NativeGlass\.swift|native-glass-bridge\.js/);
 assert.match(main, /ignoresViewportScaleLimits = false/);
-assert.match(main, /pinchGestureRecognizer\?\.isEnabled = true/);
-assert.match(main, /user-scalable=yes/);
+assert.match(main, /pinchGestureRecognizer\?\.isEnabled = false/);
+assert.match(main, /user-scalable=no/);
 assert.match(main, /nz\.theme\.followsSystem/);
 assert.match(workflow, /macos-26-intel/);
 assert.match(workflow, /bash build\.sh/);
