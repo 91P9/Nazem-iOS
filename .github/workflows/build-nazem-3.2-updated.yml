@@ -1,10 +1,7 @@
-name: Build Nazem 3.2 Updated
+name: Build Nazem 3.3
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - codex/nazem-3.2-device-redesign
 
 permissions:
   contents: read
@@ -36,6 +33,6 @@ jobs:
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: ناظم 32
-          path: ناظم 32.ipa
+          name: ناظم 33
+          path: ناظم 33.ipa
           if-no-files-found: error
