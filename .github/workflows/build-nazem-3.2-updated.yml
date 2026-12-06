@@ -1,10 +1,7 @@
-name: Build Nazem 3.3
+name: Build Nazem 3.4 without Liquid Glass
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - codex/nazem-3.2-device-redesign
 
 permissions:
   contents: read
@@ -23,9 +20,8 @@ jobs:
       - name: Validate source
         run: |
           node --check nazem-ui.js
-          node --check native-glass-bridge.js
           bash -n build.sh
-          for test in test-ui.js test-native.js test-integrity.js test-contrast.js; do
+          for test in test-ui.js test-integrity.js test-contrast.js; do
             node "$test"
           done
           python3 -m unittest discover -s tests -p 'test_ipa.py'
@@ -36,6 +32,6 @@ jobs:
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: ناظم 33
-          path: ناظم 33.ipa
+          name: ناظم 34
+          path: ناظم 34.ipa
           if-no-files-found: error
