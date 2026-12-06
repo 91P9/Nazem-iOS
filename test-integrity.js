@@ -35,7 +35,7 @@ assert.doesNotMatch(ui, /html\.nz-v2\.nz-glass-holding/);
 assert.match(ui, /window\.__nazemUI\s*=/);
 assert.match(bridge, /window\.__nazemNative\s*=/);
 assert.match(plist, /<key>CFBundleShortVersionString<\/key>\s*<string>3\.2<\/string>/);
-assert.match(plist, /<key>CFBundleVersion<\/key>\s*<string>32<\/string>/);
+assert.match(plist, /<key>CFBundleVersion<\/key>\s*<string>33<\/string>/);
 assert.match(plist, /<key>CFBundleDisplayName<\/key>\s*<string>ناظم<\/string>/);
 assert.match(plist, /<key>CFBundleName<\/key>\s*<string>ناظم<\/string>/);
 assert.match(plist, /<key>CFBundleIdentifier<\/key>\s*<string>com\.nazemviewer\.qa32<\/string>/);
