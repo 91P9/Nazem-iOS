@@ -1,4 +1,4 @@
-name: Build Nazem 3.9 — complete UI
+name: Build Nazem 3.10 — smoother navigation
 
 on:
   workflow_dispatch:
@@ -7,7 +7,6 @@ on:
       - codex/nazem-3.2-device-redesign
       - codex/nazem-3.6-bulk-save
       - codex/nazem-3.8-layout
-      - codex/nazem-3.9-complete-ui
 
 permissions:
   contents: read
@@ -38,6 +37,7 @@ jobs:
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: ناظم 39
-          path: ناظم 39.ipa
+          name: ناظم 40
+          path: ناظم 40.ipa
           if-no-files-found: error
+
