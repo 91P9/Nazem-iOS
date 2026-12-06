@@ -85,9 +85,12 @@ enum PendingChanges {
     private var currentNavigation: WKNavigation?
     private var restore: [String: Any]?
     private var settings = "{}"
-    init(profile: Profile) {
+    private var desktopMode: Bool
+    init(profile: Profile, desktop: Bool = false) {
         profileID = profile.id
+        desktopMode = desktop
         let c = WKWebViewConfiguration()
+        c.defaultWebpagePreferences.preferredContentMode = desktop ? .desktop : .mobile
         c.websiteDataStore = WKWebsiteDataStore(forIdentifier:profile.id)
         c.ignoresViewportScaleLimits = false
         let fixedViewport = """
@@ -117,8 +120,12 @@ enum PendingChanges {
             let initializeProfile = "\nwindow.__nazemUI?.apply({profileId: '\(profile.id.uuidString)'});"
             c.userContentController.addUserScript(WKUserScript(source:js+initializeProfile,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
         }
+        if let extra=Bundle.main.url(forResource:"nazem-v39",withExtension:"js"),let code=try? String(contentsOf:extra,encoding:.utf8) {
+            c.userContentController.addUserScript(WKUserScript(source:code,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
+        }
         web=WKWebView(frame:.zero,configuration:c)
         super.init()
+        web.pageZoom = 1
         web.navigationDelegate=self; web.uiDelegate=self
         web.allowsBackForwardNavigationGestures=false
         web.allowsLinkPreview=false
@@ -179,9 +186,13 @@ enum PendingChanges {
         let a=p.palette
         let d:[String:Any]=["theme":a.id,"primary":"#"+a.hex,"surface":"#"+a.surface,"ink":"#"+a.ink,"dark":a.dark,"opacity":p.opacity,"desktop":p.desktop,"keyboard":p.keyboard,"scale":1,"profileId":profileID.uuidString]
         if let data=try? JSONSerialization.data(withJSONObject:d),let json=String(data:data,encoding:.utf8) { settings=json }
-        // Page-wide WebKit scaling produces horizontal whitespace and a tiny desktop viewport.
-        // Use responsive CSS text-density controls instead, with the native toolbar fixed.
+        let newZoom = CGFloat(p.desktop ? max(0.75, min(1.75, p.desktopScale)) : 1.0)
+        if abs(web.pageZoom - newZoom) > 0.001 { web.pageZoom = newZoom }
+        web.configuration.defaultWebpagePreferences.preferredContentMode = p.desktop ? .desktop : .mobile
+        let changedMode = desktopMode != p.desktop
+        desktopMode = p.desktop
         applyPageSettings()
+        if changedMode && isSitePage && !busy { web.reload() }
     }
 
     private func applyPageSettings() {
@@ -609,7 +620,7 @@ struct MainScreen:View {
     func apply(){browser?.apply(p)}
     func open(_ a:Profile){
         guard let account = p.profiles.first(where: { $0.id == a.id }) else { return }
-        let next = browsers[account.id] ?? Browser(profile: account)
+        let next = browsers[account.id] ?? Browser(profile: account, desktop: p.desktop)
         if browser !== next { browser?.setActive(false) }
         browsers[account.id] = next
         profile = account
@@ -828,6 +839,10 @@ struct SettingsScreen:View {
 
                         settingsCard(title:"عرض الموقع",subtitle:"اختر عرض الموقع المعتاد أو نسخة سطح المكتب.",icon:"rectangle.inset.filled") {
                             Toggle("عرض نسخة سطح المكتب",isOn:$p.desktop).tint(p.palette.color)
+                            if p.desktop {
+                                HStack { Text("تكبير سطح المكتب"); Spacer(); Text("\(Int(p.desktopScale*100))٪").monospacedDigit().foregroundStyle(.secondary) }
+                                Slider(value:$p.desktopScale,in:0.75...1.75).tint(p.palette.color)
+                            }
                         }
 
                         settingsCard(title:"الزجاج والتنقل",subtitle:"عاين تأثير الزجاج واضبط وضوح لونه.",icon:"drop.halffull") {
