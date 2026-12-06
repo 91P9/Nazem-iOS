@@ -62,7 +62,6 @@ enum PendingChanges {
 
 @MainActor final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
     let web: WKWebView
-    let glassTouchRelay: GlassTouchRelay
     @Published var error: String? = nil
     @Published var back = false
     @Published var busy = false
@@ -83,9 +82,6 @@ enum PendingChanges {
     init(profile: Profile) {
         profileID = profile.id
         let c = WKWebViewConfiguration()
-        let relay = GlassTouchRelay()
-        relay.install(on: c.userContentController)
-        glassTouchRelay = relay
         c.websiteDataStore = WKWebsiteDataStore(forIdentifier:profile.id)
         c.ignoresViewportScaleLimits = false
         let fixedViewport = """
@@ -115,20 +111,18 @@ enum PendingChanges {
             let initializeProfile = "\nwindow.__nazemUI?.apply({profileId: '\(profile.id.uuidString)'});"
             c.userContentController.addUserScript(WKUserScript(source:js+initializeProfile,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
         }
-        if let u=Bundle.main.url(forResource:"native-glass-bridge",withExtension:"js"),let js=try? String(contentsOf:u,encoding:.utf8) {
-            c.userContentController.addUserScript(WKUserScript(source:js,injectionTime:.atDocumentStart,forMainFrameOnly:true))
-        }
         web=WKWebView(frame:.zero,configuration:c)
         super.init()
         web.navigationDelegate=self; web.uiDelegate=self
         web.allowsBackForwardNavigationGestures=false
         web.allowsLinkPreview=false
         web.scrollView.contentInsetAdjustmentBehavior = .never
+        web.scrollView.isScrollEnabled = true
         web.scrollView.pinchGestureRecognizer?.isEnabled = false
         web.scrollView.bouncesZoom = false
         web.scrollView.alwaysBounceHorizontal=false
         web.scrollView.showsHorizontalScrollIndicator=false
-        web.scrollView.isDirectionalLockEnabled=true
+        web.scrollView.isDirectionalLockEnabled=false
         web.scrollView.keyboardDismissMode = .interactive
         // Start with the normal login route. Existing sessions are handled by the original site.
         web.load(URLRequest(url: Self.homeURL))
@@ -151,8 +145,6 @@ enum PendingChanges {
             identityTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
                 Task { @MainActor in self?.inspect() }
             }
-        } else {
-            glassTouchRelay.cancelInteraction()
         }
     }
 
@@ -293,7 +285,6 @@ enum PendingChanges {
         currentNavigation = navigation
         navigationGeneration += 1
         inspection = nil
-        glassTouchRelay.cancelInteraction()
         busy = true
         error = nil
     }
@@ -337,7 +328,6 @@ enum PendingChanges {
         currentNavigation = nil
         restore = nil
         lostWebContext = true
-        glassTouchRelay.cancelInteraction()
         busy = false
         error = "توقفت صفحة الموقع. أعد تحميلها ثم تحقق من حالة الحفظ في السجل."
     }
@@ -376,22 +366,15 @@ struct WebSurface: UIViewRepresentable {
     func makeUIView(context:Context)->WKWebView { web }
     func updateUIView(_ v:WKWebView,context:Context) {}
 }
-struct Glass: ViewModifier {
+struct Surface: ViewModifier {
     var opacity:Double
     var color:Color
     func body(content:Content)->some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            content.glassEffect(.regular.tint(color.opacity(opacity * 0.42)), in: RoundedRectangle(cornerRadius:24))
-        } else {
-            fallback(content)
-        }
-        #else
         fallback(content)
-        #endif
     }
     private func fallback(_ content:Content)->some View {
-        content.background(.ultraThinMaterial,in:RoundedRectangle(cornerRadius:24)).background(color.opacity(opacity*0.45),in:RoundedRectangle(cornerRadius:24)).overlay(RoundedRectangle(cornerRadius:24).strokeBorder(.white.opacity(0.20),lineWidth:1))
+        content.background(color.opacity(min(0.18, max(0.06, opacity * 0.22))),in:RoundedRectangle(cornerRadius:20))
+            .overlay(RoundedRectangle(cornerRadius:20).strokeBorder(color.opacity(0.18),lineWidth:1))
     }
 }
 @main struct NazemApp:App {
@@ -517,15 +500,13 @@ struct MainScreen:View {
     }
 
     private func browserContent(_ b: Browser, selected: Profile) -> some View {
-        let gesturesActive = !showSettings && transition == nil && !showTransitionError && scenePhase == .active
         return BrowserScreen(browser: b, profile: selected, profiles: p.profiles,
                              choose: { request(.accounts, from: b) },
                              switchAccount: { account in request(.switchAccount(account), from: b) },
                              settings: { showSettings = true },
                              reload: { request(.reload, from: b) },
                              goBack: { request(.back, from: b) },
-                             transitioning: transition != nil,
-                             glassGesturesActive: gesturesActive)
+                             transitioning: transition != nil)
             .id(b.profileID)
             .onAppear { b.setActive(scenePhase == .active) }
             .onDisappear { b.setActive(false) }
@@ -550,7 +531,6 @@ struct MainScreen:View {
         if case .switchAccount(let account) = action, account.id == source.profileID { return }
         let request = BrowserTransition(source: source, action: action)
         transition = request
-        source.glassTouchRelay.cancelInteraction()
         source.checkPending { state in
             guard transition?.id == request.id, browser === source else { return }
             switch state {
@@ -664,7 +644,6 @@ struct BrowserScreen:View {
     let reload:()->Void
     let goBack:()->Void
     let transitioning: Bool
-    let glassGesturesActive: Bool
     var body:some View {
         VStack(spacing:0){
             HStack(spacing:8){
@@ -690,14 +669,12 @@ struct BrowserScreen:View {
             }
             .foregroundStyle(Color(uiColor:UIColor(rgb:p.palette.ink)))
             .padding(.horizontal,7)
-            .modifier(Glass(opacity:p.opacity,color:p.palette.color))
+            .modifier(Surface(opacity:p.opacity,color:p.palette.color))
             .padding(.horizontal,8).padding(.vertical,5)
             .disabled(transitioning)
             if browser.busy {ProgressView().progressViewStyle(.linear)}
             if let error=browser.error {Text(error).font(.caption).padding(8);Button("إعادة المحاولة",action:reload).disabled(transitioning)}
-            NativeGlassSurface(web: browser.web, touchRelay: browser.glassTouchRelay,
-                               active: glassGesturesActive, glassOpacity: p.opacity,
-                               glassTint: UIColor(rgb: p.palette.hex))
+            WebSurface(web: browser.web)
                 .id(browser.profileID)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .allowsHitTesting(!transitioning)
@@ -724,7 +701,7 @@ struct AccountScreen:View {
         ZStack {
             Color(uiColor:UIColor(rgb:p.palette.surface)).ignoresSafeArea()
             VStack(alignment:.leading,spacing:18){
-                HStack{Button(action:settings){Image(systemName:"gearshape").font(.title2).frame(width:44,height:44).modifier(Glass(opacity:p.opacity,color:p.palette.color))};Spacer();if let close {Button(action:close){Image(systemName:"xmark").frame(width:44,height:44)}}}
+                HStack{Button(action:settings){Image(systemName:"gearshape").font(.title2).frame(width:44,height:44).modifier(Surface(opacity:p.opacity,color:p.palette.color))};Spacer();if let close {Button(action:close){Image(systemName:"xmark").frame(width:44,height:44)}}}
                 Image(uiImage:UIImage(named:"AppIcon") ?? UIImage()).resizable().scaledToFit().frame(width:92,height:92).clipShape(RoundedRectangle(cornerRadius:20));Text("ناظم بلس").font(.largeTitle.bold());Text("اختر حساب المعلم").font(.title3.weight(.medium));Text("اضغط مرة للتحديد، ومرة أخرى للدخول. لكل حساب جلسة مستقلة.").font(.subheadline).foregroundStyle(.secondary)
                 ScrollView {
                     VStack(spacing:8){
@@ -755,7 +732,7 @@ struct AccountScreen:View {
                             }
                             .padding(13)
                             .background {
-                                if heldAccount == a.id { Color.clear.modifier(Glass(opacity: p.opacity, color: p.palette.color)) }
+                                if heldAccount == a.id { Color.clear.modifier(Surface(opacity: p.opacity, color: p.palette.color)) }
                             }
                             .background(highlighted ? p.palette.color.opacity(p.palette.dark ? 0.28 : 0.15) :
                                         Color(uiColor: UIColor(rgb: p.palette.dark ? "263546" : "FFFFFF")),
@@ -856,7 +833,7 @@ struct SettingsScreen:View {
                                 Image(systemName:"sparkles").font(.title3)
                                 VStack(alignment:.leading,spacing:2){Text("معاينة الزجاج").font(.subheadline.weight(.semibold));Text("يتغير التأثير حسب إصدار iOS").font(.caption).foregroundStyle(.secondary)}
                                 Spacer()
-                            }.padding(14).modifier(Glass(opacity:p.opacity,color:p.palette.color))
+                            }.padding(14).modifier(Surface(opacity:p.opacity,color:p.palette.color))
                         }
 
                         settingsCard(title:"الإدخال",subtitle:"خيارات القوائم والبحث.",icon:"hand.tap") {
@@ -865,7 +842,7 @@ struct SettingsScreen:View {
                         }
 
                         Button(role:.destructive){withAnimation(.snappy){p.reset()}}label:{Label("استعادة الإعدادات الافتراضية",systemImage:"arrow.counterclockwise").font(.subheadline.weight(.semibold)).frame(maxWidth:.infinity).padding(14)}
-                            .modifier(Glass(opacity:p.opacity,color:.red))
+                            .modifier(Surface(opacity:p.opacity,color:.red))
                         Text("ناظم · إصدار \(version)").font(.caption).foregroundStyle(.secondary).frame(maxWidth:.infinity).padding(.bottom,20)
                     }.padding(.horizontal,18).padding(.bottom,12)
                 }
@@ -881,6 +858,6 @@ struct SettingsScreen:View {
             HStack(spacing:10){Image(systemName:icon).font(.headline).foregroundStyle(p.palette.color).frame(width:34,height:34).background(p.palette.color.opacity(0.13),in:RoundedRectangle(cornerRadius:11));VStack(alignment:.leading,spacing:2){Text(title).font(.headline);Text(subtitle).font(.caption).foregroundStyle(.secondary)}}
             Divider().overlay(.white.opacity(0.18))
             content()
-        }.padding(16).frame(maxWidth:.infinity,alignment:.leading).modifier(Glass(opacity:p.opacity,color:p.palette.color))
+        }.padding(16).frame(maxWidth:.infinity,alignment:.leading).modifier(Surface(opacity:p.opacity,color:p.palette.color))
     }
 }
