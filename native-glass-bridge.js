@@ -6,7 +6,7 @@
   const tabs = '.v-tab,[role="tab"]';
   const radios = '.epf-att,.v-radio,[role="radio"]';
   const listItems = '.v-list-item,[role="option"],[role="menuitem"],[role="menuitemradio"],[role="menuitemcheckbox"],.v-list-group__header';
-  const menuSelector = '.v-menu__content,.v-select-list,[role="listbox"],[role="menu"]';
+  const menuSelector = '.v-menu__content,.v-select-list,.v-overlay__content,[role="listbox"],[role="menu"]';
   const popupSelector = menuSelector + ',.v-navigation-drawer';
   const activatorSelector = '[aria-haspopup="listbox"],[aria-haspopup="menu"],[aria-haspopup="true"],[role="combobox"]';
   const openerSelector = '.v-select,.v-autocomplete,.v-combobox,.v-overflow-btn,.v-menu__activator,' + activatorSelector;
@@ -29,6 +29,16 @@
     if (getComputedStyle(el).opacity === '0' && el.getAttribute('data-nz-glass-holding') === null) return false;
     const rect = el.getBoundingClientRect();
     return !(rect.right <= 0 || rect.bottom <= 0 || rect.left >= window.innerWidth || rect.top >= window.innerHeight);
+  }
+  function openingPopup(el) {
+    if (visiblePopup(el) || !displayed(el)) return visiblePopup(el);
+    // Vuetify mounts its menu before its opacity transition finishes. Treat an
+    // active, referenced popup as owned during that short window so it can be
+    // hidden before the first painted frame instead of flashing above the glass.
+    const active = el.matches('.v-menu__content.menuable__content__active,.v-menu__content--active,.v-overlay__content--active,[role="menu"][aria-hidden="false"],[role="listbox"][aria-hidden="false"]') ||
+      !!el.parentElement?.closest?.('.v-overlay--active');
+    const rect = el.getBoundingClientRect();
+    return active && !(rect.right <= 0 || rect.bottom <= 0 || rect.left >= window.innerWidth || rect.top >= window.innerHeight);
   }
   function disabled(el) {
     return !!el.closest('[disabled],[aria-disabled="true"],.v-list-item--disabled,.v-tab--disabled,.v-input--is-disabled') ||
@@ -169,26 +179,27 @@
       hitButton || opener.querySelector(activatorSelector) || opener;
   }
   function popupRoot(el) {
-    return el?.closest('.v-menu__content,.v-navigation-drawer') || el?.closest(menuSelector) || null;
+    return el?.closest('.v-menu__content,.v-overlay__content,.v-overlay,.v-navigation-drawer') || el?.closest(menuSelector) || null;
   }
   function visibleMenus() {
     return [...new Set([...document.querySelectorAll(popupSelector)].map(popupRoot))].filter(visiblePopup);
   }
   function ownedMenu(session, allowNew) {
-    if (session.expectedPopup) return visiblePopup(session.expectedPopup) ? session.expectedPopup : null;
+    if (session.expectedPopup) return openingPopup(session.expectedPopup) ? session.expectedPopup : null;
     const refs = [session.activator, session.opener, session.opener.querySelector('input')];
     const references = referencedPopups(refs);
-    const referenced = references.filter(visiblePopup);
+    const referenced = references.filter(openingPopup);
     if (referenced.length === 1) return referenced[0];
     // An explicitly controlled menu still opening must not get confused
     // with an unrelated popup that became visible during its transition.
     if (references.length) return null;
-    const inline = [...new Set([...session.opener.querySelectorAll(menuSelector)].map(popupRoot))].filter(visiblePopup);
+    const inline = [...new Set([...session.opener.querySelectorAll(menuSelector)].map(popupRoot))].filter(openingPopup);
     if (inline.length === 1) return inline[0];
     if (inline.length > 1 || !allowNew) return null;
     // Vuetify can teleport a menu without an ARIA reference. Only an unambiguous
     // newly visible popup can belong to this opener.
-    const appeared = visibleMenus().filter(menu => !session.previouslyOpen.has(menu));
+    const appeared = [...new Set([...document.querySelectorAll(popupSelector)].map(popupRoot))]
+      .filter(menu => !session.previouslyOpen.has(menu) && openingPopup(menu));
     if (appeared.length !== 1 || appeared[0].matches('.v-navigation-drawer')) return null;
     const expanded = refs.some(el => el?.getAttribute('aria-expanded') === 'true') ||
       session.opener.matches('.v-select--is-menu-active');
