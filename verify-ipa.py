@@ -17,8 +17,8 @@ REQUIRED_METADATA = {
     "CFBundleName": "ناظم",
     "CFBundleDisplayName": "ناظم",
     "CFBundleIdentifier": "com.nazemviewer.qa32",
-    "CFBundleShortVersionString": "3.10",
-    "CFBundleVersion": "40",
+    "CFBundleShortVersionString": "3.11",
+    "CFBundleVersion": "41",
     "MinimumOSVersion": "17.0",
     "UIDeviceFamily": [1],
 }

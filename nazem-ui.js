@@ -189,8 +189,9 @@ html.nz-v2 .epf-page .epf-type-tabs
 }
 html.nz-v2 .epf-page .epf-type-tabs .v-tab :is(span,.v-icon) {color:inherit!important;}
 html.nz-v2 .epf-page .epf-att {
-  min-height:50px!important; min-width:0; border:1px solid var(--nz-outline);
+  min-height:54px!important; min-width:0; border:1px solid var(--nz-outline);
   border-radius:12px; background:var(--nz-card); color:var(--nz-ink);
+  touch-action:manipulation; -webkit-tap-highlight-color:transparent;
 }
 html.nz-v2 .epf-page .epf-att :is(.v-radio,.v-label,.epf-att__txt) {cursor:pointer;}
 html.nz-v2 .epf-page .epf-att :is(.v-label,.epf-att__txt) {
@@ -205,6 +206,13 @@ html.nz-v2 .epf-page .epf-att:has(input:checked) {
 html.nz-v2 .epf-page .epf-att:focus-within {box-shadow:0 0 0 2px var(--nz-attendance-ring);}
 html.nz-v2 .epf-page .epf-att .v-input--selection-controls__input {
   flex-shrink:0; margin-inline-end:4px!important;
+}
+html.nz-v2 .epf-page .epf-att .v-radio {
+  width:100%; min-height:52px!important; display:flex!important; align-items:center!important;
+}
+html.nz-v2 .epf-page .epf-att .v-radio .v-label {
+  display:flex!important; flex:1 1 auto; align-items:center; align-self:stretch;
+  min-height:52px; padding-inline:5px; touch-action:manipulation;
 }
 
 html.nz-v2 .v-data-table :is(.v-data-table-header,.v-data-footer,.v-data-table__wrapper,th,td) {
@@ -492,6 +500,9 @@ html.nz-v2 .nz-has-search {position:relative;}
   new MutationObserver(records => {
     for(const record of records){
       const owner=record.target.nodeType===1?record.target:record.target.parentElement;
+      // Radio selection is handled by the site's Vue setter. Avoid rescanning
+      // and rebuilding every student control for the radio's own DOM updates.
+      if(owner?.closest?.('.epf-att-group'))continue;
       const box=owner?.closest?.('.v-autocomplete');
       if(box)pendingAutocompleteBoxes.add(box);
       for(const node of [...record.addedNodes,...record.removedNodes]){
@@ -500,7 +511,7 @@ html.nz-v2 .nz-has-search {position:relative;}
         for(const child of node.querySelectorAll('.v-autocomplete'))pendingAutocompleteBoxes.add(child);
         if(!pendingBatchRefresh&&containsRelevantNode(node,'.epf-page,.epf-student'))pendingBatchRefresh=true;
       }
-      if(owner?.matches?.('.epf-page,.epf-student'))pendingBatchRefresh=true;
+      if(owner?.matches?.('.epf-page,.epf-student,.epf-students'))pendingBatchRefresh=true;
     }
     if(!pendingAutocompleteBoxes.size&&!pendingBatchRefresh)return;
     if (scheduled) return;
@@ -511,6 +522,7 @@ html.nz-v2 .nz-has-search {position:relative;}
       const batch=pendingBatchRefresh;
       pendingAutocompleteBoxes.clear();
       pendingBatchRefresh=false;
+      if(batch){attendanceCardIndex=null;attendanceCardIndexPage=null;attendanceCardIndexVM=null;}
       for(const box of boxes)if(box.isConnected)enhance(box);
       if(batch)scheduleBatch();
     });
@@ -531,6 +543,7 @@ html.nz-v2 .nz-has-search {position:relative;}
   let busy=false, batchStatus='', batchTimer=null, statusTimer=null, restoreScroll=null, activeBar=null;
   let batchReport=[];
   const recentResults=new Map();
+  let attendanceCardIndex=null, attendanceCardIndexPage=null, attendanceCardIndexVM=null;
   const scrollDocument=Math.random().toString(36);
   let scrollIntent=0;
 
@@ -871,6 +884,8 @@ html.nz-v2 .nz-has-search {position:relative;}
           finish();
           return value;
         }),error=>{if(state.settingAttendance.get(sid)===serial)state.settingAttendance.delete(sid);throw error;});
+        // Let Vue finish the native radio render, then stage the exact selected
+        // label; the summary refresh itself is coalesced to the next animation frame.
         afterRender(finish);
         return result;
       };
@@ -1168,10 +1183,10 @@ html.nz-v2 .nz-has-search {position:relative;}
 
   function scheduleBatch(){
     if(batchTimer!==null)return;
-    batchTimer=setTimeout(()=>{
+    batchTimer=requestAnimationFrame(()=>{
       batchTimer=null;
       renderBatch();
-    },70);
+    });
   }
 
   const popupElements='.v-menu__content.menuable__content__active,.v-dialog__content--active,.v-navigation-drawer--is-mobile.v-navigation-drawer--open:not(.v-navigation-drawer--close),[role="dialog"][aria-modal="true"],[role="listbox"]';
@@ -1286,13 +1301,23 @@ html.nz-v2 .nz-has-search {position:relative;}
   }
 
   function selectedAttendanceDetails(sid){
-    const cards=[...document.querySelectorAll('.epf-student')];
-    const card=cards.find(node=>cardIdentifier(node)===sid)||(()=>{
-      const vm=getVue(), students=vm?.filteredStudents||vm?.followUp?.students||[];
-      if(students.length!==cards.length)return null;
-      const index=students.findIndex(student=>identifier(student?.student_id)===sid);
-      return index>=0?cards[index]:null;
-    })();
+    const page=document.querySelector('.epf-page');
+    const vm=getVue();
+    if(!page||!vm)return null;
+    if(!attendanceCardIndex||attendanceCardIndexPage!==page||attendanceCardIndexVM!==vm){
+      const cards=[...page.querySelectorAll('.epf-student')];
+      const students=vm.filteredStudents||vm.followUp?.students||[];
+      const index=new Map();
+      cards.forEach((node,position)=>{
+        const exact=cardIdentifier(node);
+        const id=exact??(students.length===cards.length?identifier(students[position]?.student_id):null);
+        if(id!==null)index.set(id,node);
+      });
+      attendanceCardIndex=index;
+      attendanceCardIndexPage=page;
+      attendanceCardIndexVM=vm;
+    }
+    const card=attendanceCardIndex.get(sid);
     if(!card)return null;
     const selected=card.querySelector('.epf-att input[type="radio"]:checked,.epf-att input:checked,.epf-att [role="radio"][aria-checked="true"]');
     const tile=selected?.closest?.('.epf-att');
@@ -1451,13 +1476,15 @@ html.nz-v2 .nz-has-search {position:relative;}
     setText(hint,status);
     for(const entry of entries){if(entry.kind==='saveAttendance'&&!entry.uncertain){const d=selectedAttendanceDetails(entry.sid);if(d&&(!/^[2345]$/.test(d.code)||d.code===entry.attendance))entry.attendanceLabel=d.label;}}
     const reportRows=batchReport.length?batchReport:entries.map(entry=>({text:`${entryName(entry)} · ${attendanceMismatch(vm,entry)?'تعارض، راجع الاختيار':'جاهز للحفظ'}`,state:attendanceMismatch(vm,entry)?'failure':'pending'}));
-    while(report.children.length)report.children[report.children.length-1].remove();
-    for(const row of reportRows){
-      const item=document.createElement('li');
-      item.dataset.state=row.state||'pending';
-      item.textContent=typeof row==='string'?row:row.text;
-      report.append(item);
-    }
+    while(report.children.length>reportRows.length)report.lastElementChild.remove();
+    reportRows.forEach((row,index)=>{
+      let item=report.children[index];
+      if(!item){item=document.createElement('li');report.append(item);}
+      const text=typeof row==='string'?row:row.text;
+      const state=typeof row==='string'?'pending':row.state||'pending';
+      if(item.textContent!==text)item.textContent=text;
+      if(item.dataset.state!==state)item.dataset.state=state;
+    });
     report.hidden=!reportRows.length;
     bar.hasStatus=!!(entries.length||busy||other||batchStatus);
     updateBarVisibility(bar);
@@ -1483,25 +1510,11 @@ html.nz-v2 .nz-has-search {position:relative;}
   document.addEventListener('click',event=>{
     if(blockWhileSaving(event))return;
     const target=event.target;
-    const vm=getVue();
-    if(vm)install(vm,contextKey(vm));
     const control=target.closest?.('a,[role="menuitem"],button,.v-list-item');
     if(totalPending()&&control&&/تسجيل الخروج|logout|sign out/i.test(control.textContent||'')){
       event.preventDefault();
       event.stopImmediatePropagation();
       showStatus('احفظ التغييرات أو تحقق منها أو ألغها قبل تسجيل الخروج.');
-    }
-  },true);
-
-  // The surrounding tile forwards to its own radio without inferring student identity from its position.
-  document.addEventListener('click',event=>{
-    const target=event.target;
-    const tile=target.closest?.('.epf-att');
-    const radio=tile?.querySelector('input[type="radio"]');
-    if(radio&&!radio.disabled&&!target.closest('input,label,button,a,.v-radio,.v-input--selection-controls__input')){
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      radio.click();
     }
   },true);
 

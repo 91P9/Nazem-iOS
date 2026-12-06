@@ -664,25 +664,22 @@ struct BrowserScreen:View {
     var body:some View {
         VStack(spacing:0){
             HStack(spacing:8){
-                Button(action:settings){Image(systemName:"gearshape").frame(width:44,height:46)}.accessibilityLabel("الإعدادات")
-                Button(action:reload){
-                    Label("تحديث",systemImage:"arrow.clockwise")
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal,9).frame(minHeight:42)
-                        .background(.white.opacity(0.12),in:Capsule())
+                Button(action:settings){
+                    Image(systemName:"gearshape")
+                        .font(.system(size:17,weight:.semibold))
+                        .frame(width:48,height:48)
+                        .background(.white.opacity(0.10),in:RoundedRectangle(cornerRadius:15,style:.continuous))
+                        .overlay(RoundedRectangle(cornerRadius:15,style:.continuous).strokeBorder(.white.opacity(0.16),lineWidth:1))
+                }.accessibilityLabel("الإعدادات")
+                HStack(spacing:7){
+                    BrowserActionButton(title:"رجوع",systemImage:"arrow.uturn.backward",enabled:browser.back && !browser.busy,action:goBack)
+                        .accessibilityHint("يفتح الصفحة السابقة")
+                    BrowserActionButton(title:"تحديث",systemImage:"arrow.clockwise",enabled:!browser.busy,action:reload)
+                        .accessibilityHint("يعيد تحميل صفحة الموقع الحالية")
                 }
-                .accessibilityLabel("تحديث الصفحة")
-                .accessibilityHint("يعيد تحميل صفحة الجمعية الحالية")
-                .disabled(browser.busy)
-                Button(action:goBack){
-                    Label("رجوع",systemImage:"arrow.uturn.backward")
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal,9).frame(minHeight:42)
-                        .background(.white.opacity(0.12),in:Capsule())
-                }
-                .accessibilityLabel("رجوع للصفحة السابقة")
-                .accessibilityHint("يفتح الصفحة التي زرتها قبل الصفحة الحالية")
-                .disabled(browser.busy)
+                .padding(4)
+                .background(.white.opacity(0.075),in:RoundedRectangle(cornerRadius:19,style:.continuous))
+                .overlay(RoundedRectangle(cornerRadius:19,style:.continuous).strokeBorder(.white.opacity(0.14),lineWidth:1))
                 Spacer(minLength:0)
                 Menu {
                     ForEach(profiles) { account in
@@ -695,14 +692,17 @@ struct BrowserScreen:View {
                     Button("إدارة الحسابات",action:choose)
                 } label: {
                     HStack(spacing:5){Text("الحسابات").font(.subheadline.weight(.semibold));Image(systemName:"chevron.down").font(.caption2)}
-                        .padding(.horizontal,10).frame(minHeight:46)
+                        .padding(.horizontal,11).frame(minHeight:48)
+                        .background(.white.opacity(0.10),in:RoundedRectangle(cornerRadius:15,style:.continuous))
+                        .overlay(RoundedRectangle(cornerRadius:15,style:.continuous).strokeBorder(.white.opacity(0.16),lineWidth:1))
                 }.accessibilityLabel("الحسابات")
             }
             .foregroundStyle(.white)
             .padding(.horizontal,7)
-            .background(Color(uiColor:UIColor(rgb:p.palette.chromeHex)).opacity(0.96),in:RoundedRectangle(cornerRadius:18))
-            .overlay(RoundedRectangle(cornerRadius:18).strokeBorder(.white.opacity(0.18),lineWidth:1))
-            .padding(.horizontal,8).padding(.vertical,5)
+            .background(Color(uiColor:UIColor(rgb:p.palette.chromeHex)).opacity(0.97),in:RoundedRectangle(cornerRadius:22,style:.continuous))
+            .overlay(RoundedRectangle(cornerRadius:22,style:.continuous).strokeBorder(.white.opacity(0.20),lineWidth:1))
+            .shadow(color:.black.opacity(0.12),radius:9,y:3)
+            .padding(.horizontal,9).padding(.vertical,6)
             .disabled(transitioning)
             if browser.busy {ProgressView().progressViewStyle(.linear)}
             if let error=browser.error {Text(error).font(.caption).padding(8);Button("إعادة المحاولة",action:reload).disabled(transitioning)}
@@ -711,6 +711,27 @@ struct BrowserScreen:View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .allowsHitTesting(!transitioning)
         }.background(Color(uiColor:UIColor(rgb:p.palette.chromeHex)).ignoresSafeArea(edges:.top))
+    }
+}
+private struct BrowserActionButton:View {
+    let title:String
+    let systemImage:String
+    let enabled:Bool
+    let action:()->Void
+    var body:some View {
+        Button(action:action){
+            Label(title,systemImage:systemImage)
+                .font(.subheadline.weight(.semibold))
+                .labelStyle(.titleAndIcon)
+                .foregroundStyle(.white.opacity(enabled ? 1 : 0.48))
+                .padding(.horizontal,11)
+                .frame(minWidth:76,minHeight:46)
+                .background(.white.opacity(enabled ? 0.13 : 0.045),in:RoundedRectangle(cornerRadius:15,style:.continuous))
+                .overlay(RoundedRectangle(cornerRadius:15,style:.continuous).strokeBorder(.white.opacity(enabled ? 0.15 : 0.07),lineWidth:1))
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityLabel(title == "رجوع" ? "رجوع للصفحة السابقة" : "تحديث الصفحة")
     }
 }
 struct AccountScreen:View {
