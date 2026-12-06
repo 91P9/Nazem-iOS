@@ -13,7 +13,7 @@ const plist = read('Info.plist');
 const build = read('build.sh');
 const workflow = read('.github/workflows/build-nazem-3.2-updated.yml');
 
-assert.deepEqual([...main.matchAll(/Palette\(id:"([^"]+)"/g)].map(match => match[1]), ['original', 'sand', 'night']);
+assert.deepEqual([...main.matchAll(/Palette\(id:"([^"]+)"/g)].map(match => match[1]), ['original', 'sand', 'night', 'violet']);
 assert.match(main, /if #available\(iOS 26\.0, \*\)[\s\S]+\.glassEffect\(/);
 assert.match(native, /if #available\(iOS 26\.0, \*\)[\s\S]+UIGlassContainerEffect\(\)/);
 assert.match(native, /UIGlassEffect\(\)/);
