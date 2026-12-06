@@ -16,7 +16,7 @@ struct Palette: Identifiable {
     let ink: String
     let dark: Bool
     var color: Color { Color(uiColor: UIColor(rgb: hex)) }
-    static let all = [Palette(id:"original",name:"أبيض نهاري",hex:"174460",surface:"F2F4F7",ink:"142B40",dark:false),Palette(id:"sand",name:"بني صحراوي",hex:"795D43",surface:"EDE5D8",ink:"32291F",dark:false),Palette(id:"night",name:"أسود ليلي",hex:"424C58",surface:"101114",ink:"F4F4F5",dark:true)]
+    static let all = [Palette(id:"original",name:"أزرق هادئ",hex:"315D78",surface:"EEF3F7",ink:"172B3A",dark:false),Palette(id:"sand",name:"رملي دافئ",hex:"806247",surface:"F1E9DD",ink:"34291E",dark:false),Palette(id:"night",name:"ليل فحمي",hex:"687B91",surface:"11151B",ink:"F2F5F8",dark:true),Palette(id:"violet",name:"بنفسجي هادئ",hex:"7659A8",surface:"F0ECF7",ink:"2A2338",dark:false)]
 }
 extension UIColor {
     convenience init(rgb: String) { let n = UInt32(rgb,radix:16) ?? 0; self.init(red: CGFloat((n >> 16)&255)/255,green:CGFloat((n >> 8)&255)/255,blue:CGFloat(n&255)/255,alpha:1) }
@@ -813,31 +813,72 @@ struct SettingsScreen:View {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     }
     var body:some View {
-        NavigationStack{Form{
-            Section("المظهر") {
-                Toggle("اتباع مظهر النظام", isOn: $p.followsSystem)
-                ForEach(Palette.all) { palette in
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            p.theme = palette.id
-                            p.followsSystem = false
-                        }
-                    } label: {
-                        HStack {
-                            Circle().fill(palette.color).frame(width: 28, height: 28)
-                            Text(palette.name).foregroundStyle(.primary)
-                            Spacer()
-                            if !p.followsSystem && p.theme == palette.id {
-                                Image(systemName: "checkmark.circle.fill")
+        NavigationStack {
+            ZStack {
+                LinearGradient(colors:[p.palette.color.opacity(0.18),Color(uiColor:UIColor(rgb:p.palette.surface)),Color(uiColor:UIColor(rgb:p.palette.surface))],startPoint:.topTrailing,endPoint:.bottomLeading).ignoresSafeArea()
+                ScrollView(showsIndicators:false) {
+                    VStack(alignment:.leading,spacing:16) {
+                        VStack(alignment:.leading,spacing:6) {
+                            Text("ناظم بلس").font(.caption.weight(.bold)).tracking(2).foregroundStyle(p.palette.color)
+                            Text("الإعدادات").font(.largeTitle.bold())
+                            Text("خصّص المظهر وطريقة العرض بما يناسبك.").font(.subheadline).foregroundStyle(.secondary)
+                        }.frame(maxWidth:.infinity,alignment:.leading).padding(.top,8)
+
+                        settingsCard(title:"المظهر",subtitle:"اختر لوحة هادئة أو اتبع إعداد الجهاز.",icon:"circle.lefthalf.filled") {
+                            Toggle("اتباع مظهر النظام",isOn:$p.followsSystem).tint(p.palette.color)
+                            ForEach(Palette.all) { palette in
+                                Button {
+                                    withAnimation(.snappy(duration:0.28)) { p.theme=palette.id; p.followsSystem=false }
+                                } label: {
+                                    HStack(spacing:12) {
+                                        Circle().fill(palette.color.gradient).frame(width:30,height:30).overlay(Circle().stroke(.white.opacity(0.65),lineWidth:1))
+                                        Text(palette.name).foregroundStyle(.primary)
+                                        Spacer()
+                                        if !p.followsSystem && p.theme == palette.id { Image(systemName:"checkmark.circle.fill").foregroundStyle(palette.color) }
+                                    }.contentShape(Rectangle()).padding(.vertical,4)
+                                }.buttonStyle(.plain)
                             }
                         }
-                    }
+
+                        settingsCard(title:"حجم العرض",subtitle:"تُحفظ نسبة مستقلة للوضع المكتبي.",icon:"textformat.size") {
+                            HStack { Text("الحجم"); Spacer(); Text("\(Int(p.scale*100))٪").monospacedDigit().foregroundStyle(.secondary) }
+                            Slider(value:Binding(get:{p.scale},set:{p.setScale($0)}),in:0.5...1.2,step:0.05).tint(p.palette.color)
+                            Button("استعادة الحجم 100٪"){withAnimation(.snappy){p.setScale(1)}}.font(.subheadline.weight(.semibold))
+                            Toggle("الوضع المكتبي",isOn:$p.desktop).tint(p.palette.color)
+                        }
+
+                        settingsCard(title:"الزجاج والتنقل",subtitle:"عاين تأثير الزجاج واضبط وضوح لونه.",icon:"drop.halffull") {
+                            HStack { Text("كثافة اللون"); Spacer(); Text("\(Int(p.opacity*100))٪").monospacedDigit().foregroundStyle(.secondary) }
+                            Slider(value:$p.opacity,in:0...1).tint(p.palette.color)
+                            HStack(spacing:10) {
+                                Image(systemName:"sparkles").font(.title3)
+                                VStack(alignment:.leading,spacing:2){Text("معاينة الزجاج").font(.subheadline.weight(.semibold));Text("يتغير التأثير حسب إصدار iOS").font(.caption).foregroundStyle(.secondary)}
+                                Spacer()
+                            }.padding(14).modifier(Glass(opacity:p.opacity,color:p.palette.color))
+                        }
+
+                        settingsCard(title:"الإدخال",subtitle:"خيارات القوائم والبحث.",icon:"hand.tap") {
+                            Toggle("فتح القوائم دون لوحة مفاتيح",isOn:$p.keyboard).tint(p.palette.color)
+                            Text("يمكنك استخدام زر البحث داخل القائمة عند الحاجة.").font(.caption).foregroundStyle(.secondary)
+                        }
+
+                        Button(role:.destructive){withAnimation(.snappy){p.reset()}}label:{Label("استعادة الإعدادات الافتراضية",systemImage:"arrow.counterclockwise").font(.subheadline.weight(.semibold)).frame(maxWidth:.infinity).padding(14)}
+                            .modifier(Glass(opacity:p.opacity,color:.red))
+                        Text("ناظم · إصدار \(version)").font(.caption).foregroundStyle(.secondary).frame(maxWidth:.infinity).padding(.bottom,20)
+                    }.padding(.horizontal,18).padding(.bottom,12)
                 }
             }
-            Section("حجم العرض"){HStack{Text("الحجم");Spacer();Text("\(Int(p.scale*100))٪").monospacedDigit()};Slider(value:Binding(get:{p.scale},set:{p.setScale($0)}),in:0.5...1.2,step:0.05);Button("استعادة الحجم 100٪"){p.setScale(1)};Toggle("الوضع المكتبي",isOn:$p.desktop);Text("لكل وضع نسبة عرض مستقلة؛ تحجيم الخطوط والبطاقات دون تصغير الصفحة بالكامل.").font(.caption).foregroundStyle(.secondary)}
-            Section("التنقل الزجاجي"){HStack{Text("كثافة اللون الزجاجي");Spacer();Text("\(Int(p.opacity*100))٪")};Slider(value:$p.opacity,in:0...1);Label("معاينة",systemImage:"sparkle").frame(maxWidth:.infinity).padding(12).modifier(Glass(opacity:p.opacity,color:p.palette.color))}
-            Section("الإدخال"){Toggle("فتح القوائم دون لوحة مفاتيح",isOn:$p.keyboard);Text("يمكن استخدام زر البحث داخل القائمة عند الحاجة.").font(.caption).foregroundStyle(.secondary)}
-            Section{Button("استعادة الإعدادات الافتراضية",role:.destructive){p.reset()}};Section{Text("ناظم – إصدار \(version)").font(.caption).foregroundStyle(.secondary)}
-        }.navigationTitle("الإعدادات").toolbar{ToolbarItem(placement:.confirmationAction){Button("تم"){dismiss()}}}}.environment(\.layoutDirection,.rightToLeft)
+            .navigationTitle("الإعدادات")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement:.confirmationAction){Button("تم"){dismiss()}.fontWeight(.semibold)} }
+        }.environment(\.layoutDirection,.rightToLeft)
+    }
+
+    @ViewBuilder private func settingsCard<Content:View>(title:String,subtitle:String,icon:String,@ViewBuilder content:()->Content)->some View {
+        VStack(alignment:.leading,spacing:12) {
+            HStack(spacing:10){Image(systemName:icon).font(.headline).foregroundStyle(p.palette.color).frame(width:34,height:34).background(p.palette.color.opacity(0.13),in:RoundedRectangle(cornerRadius:11));VStack(alignment:.leading,spacing:2){Text(title).font(.headline);Text(subtitle).font(.caption).foregroundStyle(.secondary)}}
+            Divider().overlay(.white.opacity(0.18))
+            content()
+        }.padding(16).frame(maxWidth:.infinity,alignment:.leading).modifier(Glass(opacity:p.opacity,color:p.palette.color))
     }
 }

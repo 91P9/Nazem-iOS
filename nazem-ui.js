@@ -47,7 +47,7 @@ html.nz-v2 .v-application :is(.v-card,.epf-student,.epf-summary,.epf-item,.epf-d
 html.nz-v2 .v-application :is(.v-card,.epf-student,.epf-summary,.epf-item,.epf-day,.v-data-table,.v-sheet)
   :is(.v-select__selection,.v-input input,.v-input textarea) {opacity:1;}
 html.nz-v2 .v-application :is(.v-card,.epf-student,.epf-summary,.epf-item,.epf-day,.v-data-table,.v-sheet):not(:where(.v-app-bar,.v-navigation-drawer,.v-navigation-drawer *,.v-app-bar *,.v-menu__content *)) {
-  background-color:var(--nz-card)!important; color:var(--nz-ink)!important;
+  background-color:color-mix(in srgb,var(--nz-card) 88%,transparent)!important; color:var(--nz-ink)!important;
 }
 html.nz-v2 .v-application :is(.v-input__slot,.v-select__slot,.v-text-field__slot) {color:var(--nz-ink);}
 html.nz-v2 .v-application :is(.v-select,.v-autocomplete,.v-text-field) input::placeholder {
@@ -70,7 +70,9 @@ html.nz-v2 :is(.v-navigation-drawer,.v-navigation-drawer__content,.v-app-bar),
 html.nz-v2 .v-navigation-drawer :is(.v-sheet,.v-list,.v-card,.v-navigation-drawer__prepend,.v-navigation-drawer__append,
   .v-toolbar,.v-toolbar__content),
 html.nz-v2 .v-app-bar .v-toolbar__content {
-  background:var(--nz-drawer-bg)!important; color:var(--nz-nav-text)!important;
+  background:color-mix(in srgb,var(--nz-drawer-bg) 78%,transparent)!important; color:var(--nz-nav-text)!important;
+  -webkit-backdrop-filter:blur(24px) saturate(165%); backdrop-filter:blur(24px) saturate(165%);
+  border-color:color-mix(in srgb,var(--nz-nav-text) 18%,transparent)!important;
 }
 html.nz-v2 :is(.v-navigation-drawer,.v-app-bar)
   :is(.logo,.brand,.brand-logo,[class*="logo-"],[class*="-logo"],[data-logo-container],.primary,.bg-primary,.primary-dark):not(img,svg,path,button,.v-btn,.v-list-item,[role="menuitem"],[role="option"]) {
@@ -100,7 +102,10 @@ html.nz-v2 .v-app-bar :is(.v-app-bar__nav-icon,.v-btn[aria-label*="قائمة"],
 
 /* Vuetify attaches menus and dialogs outside their activator components. */
 html.nz-v2 :is(.v-menu__content,.v-menu__content .v-list,.v-dialog .v-card) {
-  background:var(--nz-card)!important; color:var(--nz-ink)!important;
+  background:color-mix(in srgb,var(--nz-card) 91%,transparent)!important; color:var(--nz-ink)!important;
+  border:1px solid color-mix(in srgb,var(--nz-outline) 78%,transparent); border-radius:18px!important;
+  -webkit-backdrop-filter:blur(22px) saturate(155%); backdrop-filter:blur(22px) saturate(155%);
+  box-shadow:0 14px 38px #0003,inset 0 1px 0 #ffffff45!important;
 }
 html.nz-v2 .v-menu__content :is(.v-list-item,[role="option"],[role="menuitem"]) {
   --nz-menu-ink:var(--nz-ink);
@@ -212,12 +217,26 @@ html.nz-v2 .v-data-table :is(.v-data-table-header,.v-data-footer) {background:va
 html.nz-v2 .v-data-table__wrapper {max-width:100%; overflow-x:auto!important;}
 html.nz-v2 .v-data-table :is(th,td) {white-space:normal!important; min-width:0; overflow-wrap:break-word;}
 
+html.nz-v2 .v-app-bar {box-shadow:0 8px 26px #0002!important; border-bottom:1px solid #ffffff26!important;}
+html.nz-v2 .v-navigation-drawer {box-shadow:8px 0 30px #0002!important;}
+html.nz-v2 .v-application :is(.v-card,.epf-student,.epf-summary,.epf-item,.epf-day):not(:where(.v-app-bar *,.v-navigation-drawer *)) {
+  border:1px solid color-mix(in srgb,var(--nz-outline) 72%,transparent);
+  -webkit-backdrop-filter:blur(16px) saturate(145%); backdrop-filter:blur(16px) saturate(145%);
+  box-shadow:0 8px 24px #00000012,inset 0 1px 0 #ffffff55!important;
+}
+html.nz-v2 :is(.v-dialog__content--active,.v-menu__content.menuable__content__active) {overscroll-behavior:contain;}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
+  html.nz-v2 :is(.v-app-bar,.v-navigation-drawer,.v-menu__content,.v-dialog .v-card,.nz-batchbar) {background-color:var(--nz-drawer-bg)!important;}
+}
+
 html.nz-v2 .nz-batchbar {
   position:fixed!important; top:auto!important; bottom:0!important; inset-inline:0!important;
   width:100%!important; margin:0!important; padding:10px 12px!important;
   padding-bottom:max(10px,env(safe-area-inset-bottom))!important;
-  border-radius:16px 16px 0 0!important; background:var(--nz-card)!important; color:var(--nz-ink)!important;
-  box-shadow:0 -3px 12px #0002; z-index:30!important;
+  border:1px solid color-mix(in srgb,var(--nz-outline) 65%,transparent)!important;
+  border-radius:22px 22px 0 0!important; background:color-mix(in srgb,var(--nz-card) 84%,transparent)!important; color:var(--nz-ink)!important;
+  -webkit-backdrop-filter:blur(24px) saturate(160%); backdrop-filter:blur(24px) saturate(160%);
+  box-shadow:0 -8px 30px #0002,inset 0 1px 0 #ffffff55; z-index:30!important;
   display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); gap:8px; direction:rtl;
   max-height:46vh; overflow:auto;
 }
@@ -322,6 +341,11 @@ html.nz-v2 .nz-has-search {position:relative;}
       surface: '#101114', card: '#202226', ink: '#F4F4F5', muted: '#C8CBD1', primary: '#424C58',
       'drawer-bg': '#202226', 'nav-active': '#3B3E43', outline: '#68707C',
       'attendance-ring': '#AFC4D9', 'attendance-selected': '#333D48',
+    },
+    violet: {
+      surface: '#F0ECF7', card: '#FBF9FE', ink: '#2A2338', muted: '#6D647B', primary: '#7659A8',
+      'drawer-bg': '#35294B', 'nav-active': '#55416F', outline: '#D1C8DF',
+      'attendance-ring': '#7659A8', 'attendance-selected': '#E8E0F2',
     },
   };
   let prefs = { theme:'original', desktop:false, keyboard:true, scale:1 };
