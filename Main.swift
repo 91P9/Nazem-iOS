@@ -665,10 +665,24 @@ struct BrowserScreen:View {
         VStack(spacing:0){
             HStack(spacing:8){
                 Button(action:settings){Image(systemName:"gearshape").frame(width:44,height:46)}.accessibilityLabel("الإعدادات")
-                Button(action:reload){Image(systemName:"arrow.clockwise").frame(width:44,height:46)}.accessibilityLabel("تحديث")
-                    .disabled(browser.busy)
-                Button(action:goBack){Image(systemName:"arrow.uturn.backward").frame(width:44,height:46)}.accessibilityLabel("رجوع صفحة")
-                    .disabled(browser.busy)
+                Button(action:reload){
+                    Label("تحديث",systemImage:"arrow.clockwise")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal,9).frame(minHeight:42)
+                        .background(.white.opacity(0.12),in:Capsule())
+                }
+                .accessibilityLabel("تحديث الصفحة")
+                .accessibilityHint("يعيد تحميل صفحة الجمعية الحالية")
+                .disabled(browser.busy)
+                Button(action:goBack){
+                    Label("رجوع",systemImage:"arrow.uturn.backward")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal,9).frame(minHeight:42)
+                        .background(.white.opacity(0.12),in:Capsule())
+                }
+                .accessibilityLabel("رجوع للصفحة السابقة")
+                .accessibilityHint("يفتح الصفحة التي زرتها قبل الصفحة الحالية")
+                .disabled(browser.busy)
                 Spacer(minLength:0)
                 Menu {
                     ForEach(profiles) { account in
@@ -880,3 +894,4 @@ struct SettingsScreen:View {
         }.padding(16).frame(maxWidth:.infinity,alignment:.leading).modifier(Surface(opacity:p.opacity,color:p.palette.color))
     }
 }
+
