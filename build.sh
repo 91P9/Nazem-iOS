@@ -3,7 +3,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 project_dir="$PWD"
-ipa_name="ناظم 32.ipa"
+ipa_name="ناظم 33.ipa"
 
 for source in Main.swift NativeGlass.swift Info.plist AppIcon.png nazem-ui.js native-glass-bridge.js verify-ipa.py; do
     if [[ ! -s "$source" ]]; then
@@ -24,7 +24,7 @@ fi
 sdk=$(xcrun --sdk iphoneos --show-sdk-path)
 xcodebuild -version
 
-build_dir=$(mktemp -d "$project_dir/.nazem32-build.XXXXXX")
+build_dir=$(mktemp -d "$project_dir/.nazem33-build.XXXXXX")
 trap 'rm -rf "$build_dir"' EXIT
 bundle_dir="$build_dir/Payload/Nazem.app"
 catalog="$build_dir/IconAssets.xcassets"
