@@ -787,7 +787,8 @@ html.nz-v2 .nz-has-search {position:relative;}
     const state={
       original:Object.fromEntries(names.map(name=>[name,vm[name]])),
       deferrable:Object.fromEntries(names.map(name=>[name,canDeferRead(methods[name])])),
-      load:vm.loadFollowUp,baseline,write:null,read:null,readSerial:0,readVersion:0
+      load:vm.loadFollowUp,baseline,write:null,read:null,readSerial:0,readVersion:0,
+      attendanceSerial:new Map(),settingAttendance:new Map()
     };
     installed.set(vm,state);
     vm.loadFollowUp=function(...args){
@@ -820,6 +821,7 @@ html.nz-v2 .nz-has-search {position:relative;}
           }
         }
         if(busy)return;
+        if(name==='saveAttendance'&&state.settingAttendance.has(identifier(args[0]?.student_id)))return;
         if(!currentKey||!baselinesFor(state,currentKey)){
           showStatus('تعذر تأكيد سياق الجلسة قبل تجهيز الحفظ. افتح السجل أولاً.');
           return;
@@ -842,18 +844,29 @@ html.nz-v2 .nz-has-search {position:relative;}
           showStatus('تعذر تأكيد سياق الجلسة قبل تعديل الحضور.');
           return;
         }
+        const sid=identifier(student?.student_id);
+        const serial=(state.attendanceSerial.get(sid)||0)+1;
+        state.attendanceSerial.set(sid,serial);
         const stageAttendance=()=>{
-          if(active(vm,currentKey)){
-            try{stage(vm,currentKey,makeEntry(vm,'saveAttendance',[student]));}catch(_){}
-          }
+          if(!active(vm,currentKey)||state.attendanceSerial.get(sid)!==serial)return;
+          try{
+            const entry=makeEntry(vm,'saveAttendance',[student]);
+            if(entry&&String(vm.attendanceOf(student))===String(status))stage(vm,currentKey,entry);
+            else showStatus('حالة الحضور لم تستقر. لم تُجهّز عملية حفظ غير متطابقة.');
+          }catch(_){showStatus('تعذر التأكد من حالة الحضور المحددة.');}
         };
-        const result=originalSet.call(this,student,status);
-        if(result&&typeof result.then==='function')return Promise.resolve(result).then(value=>{
+        state.settingAttendance.set(sid,serial);
+        let result;
+        try{result=originalSet.call(this,student,status);}
+        catch(error){if(state.settingAttendance.get(sid)===serial)state.settingAttendance.delete(sid);throw error;}
+        return Promise.resolve(result).then(value=>new Promise(resolve=>{
+          if(typeof vm.$nextTick==='function')vm.$nextTick(resolve);
+          else Promise.resolve().then(resolve);
+        }).then(()=>{
+          if(state.settingAttendance.get(sid)===serial)state.settingAttendance.delete(sid);
           stageAttendance();
           return value;
-        });
-        stageAttendance();
-        return result;
+        }),error=>{if(state.settingAttendance.get(sid)===serial)state.settingAttendance.delete(sid);throw error;});
       };
     }
     if(vm.$router?.beforeEach){
@@ -955,6 +968,7 @@ html.nz-v2 .nz-has-search {position:relative;}
 
   async function saveOne(vm,key,entry){
     if(busy||!active(vm,key)||queues.get(key)?.get(entry.key)!==entry||entry.uncertain)return;
+    if(attendanceMismatch(vm,entry)){showStatus('تعارض بين اختيار الحضور والقيمة المجهزة؛ لم يُرسل تغيير.');return;}
     if(!confirm('إرسال هذا التغيير وحده الآن؟'))return;
     busy=true;
     if(activeBar){activeBar.expanded=true;activeBar.classList.add('nz-expanded');activeBar.controls.details.hidden=false;}
@@ -982,6 +996,7 @@ html.nz-v2 .nz-has-search {position:relative;}
     const vm=getVue(), key=contextKey(vm), queue=queues.get(key);
     if(busy||!queue||[...queue.values()].some(entry=>entry.uncertain))return;
     const entries=[...queue.values()].sort((a,b)=>(a.kind==='saveAttendance')-(b.kind==='saveAttendance'));
+    if(entries.some(entry=>attendanceMismatch(vm,entry))){showStatus('تعارض في حضور طالب. راجع الاختيارات قبل الحفظ الجماعي؛ لم تُرسل عمليات.');return;}
     const studentCount=new Set(entries.map(entry=>entry.sid).filter(sid=>sid!==null)).size;
     const studentLabel=studentCount===1?'طالب واحد':studentCount===2?'طالبان':
       studentCount>10?`${studentCount} طالباً`:`${studentCount} طلاب`;
@@ -1264,17 +1279,28 @@ html.nz-v2 .nz-has-search {position:relative;}
     return `${name} — ${action}`;
   }
 
-  function selectedAttendanceLabel(sid){
+  function selectedAttendanceDetails(sid){
     const cards=[...document.querySelectorAll('.epf-student')];
     const card=cards.find(node=>cardIdentifier(node)===sid)||(()=>{
       const vm=getVue(), students=vm?.filteredStudents||vm?.followUp?.students||[];
+      if(students.length!==cards.length)return null;
       const index=students.findIndex(student=>identifier(student?.student_id)===sid);
       return index>=0?cards[index]:null;
     })();
-    if(!card)return '';
-    const selected=card.querySelector('.epf-att input:checked,.epf-att [aria-checked="true"]');
-    const control=selected?.closest('label')||selected?.closest('.epf-att');
-    return (control?.querySelector('.epf-att__txt,.v-label')?.textContent||'').replace(/\s+/g,' ').trim();
+    if(!card)return null;
+    const selected=card.querySelector('.epf-att input[type="radio"]:checked,.epf-att input:checked,.epf-att [role="radio"][aria-checked="true"]');
+    const tile=selected?.closest?.('.epf-att');
+    if(!tile)return null;
+    const label=(tile.querySelector('.epf-att__txt,.v-label')?.textContent||'').replace(/\s+/g,' ').trim();
+    const code=selected?.value||selected?.getAttribute?.('value')||'';
+    return label?{label,code:String(code)}:null;
+  }
+  function selectedAttendanceLabel(sid){return selectedAttendanceDetails(sid)?.label||'';}
+  function attendanceMismatch(vm,entry){
+    if(entry.kind!=='saveAttendance')return false;
+    if(String(vm.attendanceOf(entry.args[0]))!==entry.attendance)return true;
+    const selected=selectedAttendanceDetails(entry.sid);
+    return !!(selected&&/^[2345]$/.test(selected.code)&&selected.code!==entry.attendance);
   }
 
   function attendanceLabel(entry){
@@ -1417,7 +1443,8 @@ html.nz-v2 .nz-has-search {position:relative;}
     toggle.setAttribute('aria-expanded',String(bar.expanded));
     details.hidden=!bar.expanded;
     setText(hint,status);
-    const reportRows=batchReport.length?batchReport:entries.map(entry=>({text:`${entryName(entry)} · جاهز للحفظ`,state:'pending'}));
+    for(const entry of entries){if(entry.kind==='saveAttendance'&&!entry.uncertain){const d=selectedAttendanceDetails(entry.sid);if(d&&(!/^[2345]$/.test(d.code)||d.code===entry.attendance))entry.attendanceLabel=d.label;}}
+    const reportRows=batchReport.length?batchReport:entries.map(entry=>({text:`${entryName(entry)} · ${attendanceMismatch(vm,entry)?'تعارض، راجع الاختيار':'جاهز للحفظ'}`,state:attendanceMismatch(vm,entry)?'failure':'pending'}));
     while(report.children.length)report.children[report.children.length-1].remove();
     for(const row of reportRows){
       const item=document.createElement('li');
