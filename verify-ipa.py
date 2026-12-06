@@ -14,6 +14,8 @@ REQUIRED_FILES = (*RESOURCES, "Nazem", "Info.plist", "Assets.car",
                   "AppIcon60x60@2x.png", "AppIcon60x60@3x.png")
 REQUIRED_METADATA = {
     "CFBundleExecutable": "Nazem",
+    "CFBundleName": "ناظم",
+    "CFBundleDisplayName": "ناظم",
     "CFBundleIdentifier": "com.nazemviewer.qa32",
     "CFBundleShortVersionString": "3.2",
     "CFBundleVersion": "32",

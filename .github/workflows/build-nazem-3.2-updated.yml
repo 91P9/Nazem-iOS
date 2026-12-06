@@ -36,6 +36,6 @@ jobs:
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: ناظم-بلس-32-القوائم-السلسة
-          path: ناظم-بلس-32-القوائم-السلسة.ipa
+          name: ناظم 32
+          path: ناظم 32.ipa
           if-no-files-found: error
