@@ -9,7 +9,9 @@ assert.match(swift,/preferredContentMode/);
 assert.match(swift,/Slider\(value:\$p\.desktopScale/);
 assert.match(swift,/pinchGestureRecognizer\?\.isEnabled = false/);
 assert.match(ui,/function selectedAttendanceDetails/);
+assert.match(ui,/afterRender\(finish\);\s*return result;/);
 assert.match(ui,/function attendanceMismatch/);
 assert.match(layout,/v-data-table__mobile-row/);
 assert.match(layout,/v-tabs/);
 console.log('PASS: attendance guards, desktop pageZoom and responsive layout checks');
+
