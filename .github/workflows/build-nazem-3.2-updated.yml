@@ -7,6 +7,7 @@ on:
       - codex/nazem-3.2-device-redesign
       - codex/nazem-3.6-bulk-save
       - codex/nazem-3.8-layout
+      - codex/nazem-3.9-complete-ui
 
 permissions:
   contents: read
