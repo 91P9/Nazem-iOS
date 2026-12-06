@@ -2,6 +2,9 @@ name: Build Nazem 3.4 without Liquid Glass
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - codex/nazem-3.2-device-redesign
 
 permissions:
   contents: read
