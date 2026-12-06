@@ -1,4 +1,4 @@
-"""Verify a Nazem 3.8 device IPA against its checked-out resources."""
+"""Verify a Nazem 3.9 device IPA against its checked-out resources."""
 
 import argparse
 import plistlib
@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 APP = "Payload/Nazem.app/"
-RESOURCES = ("AppIcon.png", "nazem-ui.js")
+RESOURCES = ("AppIcon.png", "nazem-ui.js", "nazem-v39.js")
 REQUIRED_FILES = (*RESOURCES, "Nazem", "Info.plist", "Assets.car",
                   "AppIcon60x60@2x.png", "AppIcon60x60@3x.png")
 REQUIRED_METADATA = {
@@ -17,8 +17,8 @@ REQUIRED_METADATA = {
     "CFBundleName": "ناظم",
     "CFBundleDisplayName": "ناظم",
     "CFBundleIdentifier": "com.nazemviewer.qa32",
-    "CFBundleShortVersionString": "3.8",
-    "CFBundleVersion": "38",
+    "CFBundleShortVersionString": "3.9",
+    "CFBundleVersion": "39",
     "MinimumOSVersion": "17.0",
     "UIDeviceFamily": [1],
 }
