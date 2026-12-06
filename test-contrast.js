@@ -85,5 +85,5 @@ assert.match(style.textContent, /touch-action:pan-x pan-y/);
 assert.match(style.textContent, /font-size:max\(16px,/);
 assert.doesNotMatch(style.textContent, /backdrop-filter|data-nz-glass-holding|data-nz-glass-eligible/);
 assert.match(style.textContent, /epf-students \{grid-template-columns:minmax\(0,1fr\)!important/);
-assert.match(style.textContent, /min-height:50px!important/);
+assert.match(style.textContent, /min-height:54px!important/);
 console.log('PASS: palette contrast, accessible student cards, text scaling, zoom and native site menus');
