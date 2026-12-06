@@ -91,6 +91,14 @@ function load({origin = 'https://nazem-plus.com', topLevel = true} = {}) {
     root, bridge, messages, windowEvents, docEvents, location,
     flush() { for (const frame of frames.splice(0)) frame(); },
     tick() { for (const timer of timers.splice(0)) timer(); },
+    touch(el) {
+      const point = {pageX:15,pageY:25,clientX:15,clientY:25};
+      const event = {target:el,changedTouches:[point],prevented:false,stopped:false,
+        preventDefault(){this.prevented=true;},stopImmediatePropagation(){this.stopped=true;}};
+      docEvents.get('touchstart')(event);
+      this.lastTouch = event;
+      return messages.at(-1)?.token;
+    },
     press(el) {
       const event = {pointerType:'touch', pointerId:1, isPrimary:true, target:el, clientX:15, clientY:25,
         prevented:false, stopped:false, preventDefault(){this.prevented=true;}, stopImmediatePropagation(){this.stopped=true;}};
@@ -201,10 +209,16 @@ nativeSelect.tagName = 'SELECT';
 nativeSelect.selectedIndex = 0;
 nativeSelect.options = [element('الحسابية', ['OPTION']), element('بطاقة الموظف', ['OPTION'])];
 nativeSelect.options.forEach((option, index) => { option.index = index; option.value = String(index); nativeSelect.add(option); });
-const selectToken = nativeSelectFixture.press(nativeSelect);
+const selectToken = nativeSelectFixture.touch(nativeSelect);
+assert.equal(nativeSelectFixture.lastTouch.prevented, false, 'allow a page scroll that starts on a select');
+assert.equal(nativeSelectFixture.lastTouch.stopped, false);
+assert.equal(nativeSelectFixture.messages.at(-1).kind, 'candidate', 'track the native touch without blocking scroll');
+const duplicateSelectToken = nativeSelectFixture.press(nativeSelect);
+assert.equal(duplicateSelectToken, selectToken, 'touchstart and pointerdown share one candidate');
 assert.equal(nativeSelectFixture.lastPointer.prevented, true, 'cancel iOS WebKit’s opaque native select sheet at pointerdown');
 assert.equal(nativeSelectFixture.lastPointer.stopped, true);
-assert.equal(nativeSelectFixture.messages.at(-1).kind, 'activate', 'open the glass picker from the first tap');
+assert.equal(nativeSelectFixture.messages.at(-1).kind, 'activate', 'open glass on the actual select tap');
+assert.equal(nativeSelectFixture.messages.filter(message => message.kind === 'activate').length, 1, 'do not activate a duplicate candidate');
 const selectModel = nativeSelectFixture.bridge.begin(selectToken);
 assert.equal(selectModel.items.length, 2);
 nativeSelectFixture.docEvents.get('pointerup')({pointerId:1});

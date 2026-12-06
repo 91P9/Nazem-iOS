@@ -270,6 +270,10 @@ struct NativeGlassSurface: UIViewRepresentable {
         invoke("begin", token: token) { [weak self] value in
             self?.receiveMenu(value, token: token, attempt: 0)
         }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) { [weak self] in
+            guard self?.pendingActivationTap == token else { return }
+            self?.pendingActivationTap = nil
+        }
     }
 
     func openingTouchReleased(token: String) {
@@ -282,7 +286,13 @@ struct NativeGlassSurface: UIViewRepresentable {
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         if gestureRecognizer === tap {
             guard active, !UIAccessibility.isVoiceOverRunning, isTrustedPage else { return false }
-            return panel != nil
+            if panel != nil { return true }
+            guard token == nil, let candidate, let web = webView,
+                  ProcessInfo.processInfo.systemUptime - candidate.time <= 0.8 else { return false }
+            let pan = web.scrollView.panGestureRecognizer.state
+            guard pan == .possible || pan == .failed else { return false }
+            let point = gestureRecognizer.location(in: web)
+            return hypot(point.x - candidate.position.x, point.y - candidate.position.y) <= 24
         }
         guard gestureRecognizer === press else { return super.gestureRecognizerShouldBegin(gestureRecognizer) }
         if panel != nil, token != nil {
@@ -330,7 +340,14 @@ struct NativeGlassSurface: UIViewRepresentable {
             }
             return
         }
-        // Openers are activated by the captured DOM click bridge.
+        // WKWebView can cancel the DOM click when this recognizer claims the
+        // tap. Start the glass interaction here as a native fallback, using
+        // the candidate captured at touchstart/pointerdown.
+        guard token == nil, let candidate,
+              ProcessInfo.processInfo.systemUptime - candidate.time <= 0.8,
+              hypot(finger.x - candidate.position.x, finger.y - candidate.position.y) <= 24 else { return }
+        let openingToken = candidate.token
+        activate(token: openingToken)
     }
 
     @objc private func longPressed(_ recognizer: UILongPressGestureRecognizer) {

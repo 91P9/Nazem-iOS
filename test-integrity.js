@@ -23,6 +23,8 @@ assert.match(main, /glassOpacity:\s*p\.opacity,[\s\S]{0,100}glassTint:\s*UIColor
 assert.match(native, /dismantleUIView[\s\S]+view\.detach\(\)/);
 assert.match(native, /case \.ended:[\s\S]{0,400}index\(at: finger\)/);
 assert.match(native, /override func gestureRecognizerShouldBegin/);
+assert.match(native, /activate\(token: openingToken\)/);
+assert.match(native, /webView\?\.scrollView\.isScrollEnabled = webWasScrollable/);
 assert.match(native, /link\.targetTimestamp/);
 assert.match(main, /websiteDataStore = WKWebsiteDataStore\(forIdentifier:profile\.id\)/);
 assert.match(main, /object\(forInfoDictionaryKey: "CFBundleShortVersionString"\)/);
@@ -35,6 +37,8 @@ assert.match(bridge, /window\.__nazemNative\s*=/);
 assert.match(plist, /<key>CFBundleShortVersionString<\/key>\s*<string>3\.2<\/string>/);
 assert.match(plist, /<key>CFBundleVersion<\/key>\s*<string>32<\/string>/);
 assert.match(plist, /<key>CFBundleIdentifier<\/key>\s*<string>com\.nazemviewer\.qa32<\/string>/);
+assert.match(plist, /<key>UISupportedInterfaceOrientations<\/key>[\s\S]{0,180}UIInterfaceOrientationLandscapeLeft[\s\S]{0,100}UIInterfaceOrientationLandscapeRight/);
+assert.match(bridge, /addEventListener\('touchstart',[\s\S]{0,120}passive:false/);
 assert.match(build, /-target arm64-apple-ios17\.0/);
 assert.match(main, /ignoresViewportScaleLimits = false/);
 assert.match(main, /pinchGestureRecognizer\?\.isEnabled = false/);

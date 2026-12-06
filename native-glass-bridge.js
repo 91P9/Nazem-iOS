@@ -112,35 +112,57 @@
   function releaseEligibleStyle(event) {
     if (candidate?.pointer === event.pointerId) candidate.target.removeAttribute('data-nz-glass-eligible');
   }
-  document.addEventListener('pointerdown', event => {
-    if (event.pointerType !== 'touch' || !event.isPrimary) return;
-    clearCandidate();
-    const description = describe(event.target);
+  function hitElement(target) {
+    return target?.nodeType === 1 || typeof target?.closest === 'function' ? target : target?.parentElement || null;
+  }
+  function captureTouch(event, source) {
+    let point = event;
+    if (source === 'touch') {
+      if (!event.changedTouches || event.changedTouches.length !== 1) return;
+      point = event.changedTouches[0];
+    } else if (event.pointerType !== 'touch' || !event.isPrimary) return;
+
+    const hit = hitElement(event.target);
+    const description = describe(hit);
     if (!description || !displayed(description.target) || disabled(description.target) ||
         (!description.select && destructive.test(label(description.target)))) {
-      notify({kind:'reset'});
+      if (source !== 'pointer' || !candidate) notify({kind:'reset'});
       return;
     }
-    const token = `${prefix}-${++serial}`;
-    candidate = {...description, token, href:location.href, pointer:event.pointerId};
-    candidate.target.setAttribute('data-nz-glass-eligible','');
+    const now = Date.now();
+    const duplicate = candidate?.target === description.target && candidate.href === location.href && now - candidate.createdAt < 350;
+    if (duplicate) {
+      if (source === 'pointer') candidate.pointer = event.pointerId;
+    } else {
+      clearCandidate();
+      const token = `${prefix}-${++serial}`;
+      candidate = {...description, token, href:location.href, pointer:source === 'pointer' ? event.pointerId : null, createdAt:now};
+      candidate.target.setAttribute('data-nz-glass-eligible','');
+    }
+    const session = candidate;
     const viewport = window.visualViewport;
-    notify({
-      kind:'candidate', token,
-      x:viewport ? event.pageX - viewport.pageLeft : event.clientX,
-      y:viewport ? event.pageY - viewport.pageTop : event.clientY,
+    if (!duplicate) notify({
+      kind:'candidate', token:session.token,
+      x:viewport ? point.pageX - viewport.pageLeft : point.clientX,
+      y:viewport ? point.pageY - viewport.pageTop : point.clientY,
       width:viewport?.width ?? window.innerWidth,
       height:viewport?.height ?? window.innerHeight
     });
-    // iOS WebKit opens an HTML <select> in its own opaque system sheet before
-    // a later click can be cancelled. Claim that touch here and present the
-    // same options in our native glass picker instead.
-    if (candidate.select) {
+    // Record touchstart without cancelling it: cancelling here also cancels
+    // vertical scrolling when a swipe begins on a select. Claim only the
+    // actual pointerdown tap; the native tap recognizer handles WebKit versions
+    // that do not deliver that pointer event.
+    if (session.select && source === 'pointer') {
       event.preventDefault();
       event.stopImmediatePropagation();
-      notify({kind:'activate',token});
+      if (!session.activated) {
+        session.activated = true;
+        notify({kind:'activate',token:session.token});
+      }
     }
-  }, {capture:true, passive:false});
+  }
+  document.addEventListener('touchstart', event => captureTouch(event, 'touch'), {capture:true, passive:false});
+  document.addEventListener('pointerdown', event => captureTouch(event, 'pointer'), {capture:true, passive:false});
   // UIKit cancels the corresponding DOM touch as it claims a recognized long press.
   // Leave its candidate available for begin(), but remove the temporary selection CSS.
   document.addEventListener('pointercancel', releaseEligibleStyle, {capture:true, passive:true});
