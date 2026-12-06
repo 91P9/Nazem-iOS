@@ -264,7 +264,7 @@ assert.equal(browserSelect.bridge.choose(token, 1), false);
 assert.deepEqual(dropdown.events, ['input','change']);
 token = browserSelect.press(dropdown);
 browserSelect.docEvents.get('pointerup')({pointerId:1});
-assert.equal(browserSelect.bridge.begin(token).reason, 'stale', 'a normal tap cannot trigger a later native hold');
+assert.equal(browserSelect.bridge.begin(token).items.length, 2, 'a normal tap keeps its candidate long enough to open the glass picker');
 
 assert.equal(load({origin:'https://example.invalid'}).bridge, undefined);
 assert.equal(load({topLevel:false}).bridge, undefined);

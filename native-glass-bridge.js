@@ -126,8 +126,17 @@
   document.addEventListener('pointercancel', releaseEligibleStyle, {capture:true, passive:true});
   document.addEventListener('pointerup', event => {
     if (candidate?.pointer !== event.pointerId) return;
-    clearCandidate();
-    notify({kind:'reset'});
+    const pending = candidate;
+    // Let UIKit's tap recognizer claim the touch first. When it does, WebKit
+    // sends pointercancel and the normal click never reaches the site. If this
+    // was an ordinary/non-supported interaction, retire the candidate shortly.
+    pending.target.removeAttribute('data-nz-glass-eligible');
+    setTimeout(() => {
+      if (candidate === pending) {
+        clearCandidate();
+        notify({kind:'reset'});
+      }
+    }, 180);
   }, {capture:true, passive:true});
   document.addEventListener('selectstart', event => {
     if (event.target.closest?.('[data-nz-glass-eligible]') &&
@@ -199,6 +208,10 @@
     const menu = ownedMenu(session, session.openedByBridge);
     if (!menu) return empty('await-menu');
     session.container = menu;
+    // Hide the site's popup as soon as ownership is known, before returning
+    // choices to Swift. This prevents the original menu flashing underneath.
+    session.hiddenMenu = popupRoot(menu);
+    session.hiddenMenu?.setAttribute('data-nz-glass-holding','');
     session.items = options(menu, listItems);
     if (!session.items.length && menu.matches('[role="menu"]')) session.items = options(menu, 'button,a[href]');
     return response(session, session.items.length ? 'ready' : 'await-menu');

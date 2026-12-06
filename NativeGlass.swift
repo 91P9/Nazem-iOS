@@ -128,6 +128,7 @@ struct NativeGlassSurface: UIViewRepresentable {
     weak var webView: WKWebView?
     private weak var touchRelay: GlassTouchRelay?
     private var press: UILongPressGestureRecognizer?
+    private var tap: UITapGestureRecognizer?
     private var webConstraints: [NSLayoutConstraint] = []
     private var active = true
     private var candidate: Candidate?
@@ -178,6 +179,16 @@ struct NativeGlassSurface: UIViewRepresentable {
         addGestureRecognizer(recognizer)
         press = recognizer
 
+        // A single tap opens the native glass picker instead of leaving the
+        // original site popup visible. Long press still supports drag browsing.
+        let tapRecognizer = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
+        tapRecognizer.cancelsTouchesInView = true
+        tapRecognizer.delaysTouchesBegan = false
+        tapRecognizer.delaysTouchesEnded = true
+        tapRecognizer.delegate = self
+        addGestureRecognizer(tapRecognizer)
+        tap = tapRecognizer
+
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(environmentChanged(_:)),
                            name: UIApplication.willResignActiveNotification, object: nil)
@@ -190,6 +201,8 @@ struct NativeGlassSurface: UIViewRepresentable {
         NotificationCenter.default.removeObserver(self)
         if let press { removeGestureRecognizer(press) }
         press = nil
+        if let tap { removeGestureRecognizer(tap) }
+        tap = nil
         NSLayoutConstraint.deactivate(webConstraints)
         webConstraints.removeAll()
         if webView?.superview === self { webView?.removeFromSuperview() }
@@ -227,7 +240,22 @@ struct NativeGlassSurface: UIViewRepresentable {
     }
 
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer === tap {
+            guard active, !UIAccessibility.isVoiceOverRunning, isTrustedPage else { return false }
+            if panel != nil { return true }
+            guard token == nil else { return false }
+            guard let candidate, let web = webView,
+                  ProcessInfo.processInfo.systemUptime - candidate.time <= 0.8 else { return false }
+            let pan = web.scrollView.panGestureRecognizer.state
+            guard pan == .possible || pan == .failed else { return false }
+            let point = gestureRecognizer.location(in: web)
+            return hypot(point.x - candidate.position.x, point.y - candidate.position.y) <= 24
+        }
         guard gestureRecognizer === press else { return super.gestureRecognizerShouldBegin(gestureRecognizer) }
+        if panel != nil, token != nil {
+            let point = gestureRecognizer.location(in: self)
+            return panel?.frame.contains(point) == true
+        }
         guard active, !UIAccessibility.isVoiceOverRunning, isTrustedPage, token == nil,
               let candidate, let web = webView,
               ProcessInfo.processInfo.systemUptime - candidate.time <= 0.8 else { return false }
@@ -239,7 +267,8 @@ struct NativeGlassSurface: UIViewRepresentable {
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-        guard gestureRecognizer === press, let scrollView = webView?.scrollView else { return false }
+        guard gestureRecognizer === press || gestureRecognizer === tap,
+              let scrollView = webView?.scrollView else { return false }
         // WebKit's contact recognizer must not force a second press. Native
         // pan/pinch still win over a moving hold, and a tap cannot fire
         // alongside a recognized hold when the finger lifts.
@@ -249,12 +278,42 @@ struct NativeGlassSurface: UIViewRepresentable {
             !(other is UILongPressGestureRecognizer)
     }
 
+    @objc private func tapped(_ recognizer: UITapGestureRecognizer) {
+        guard isTrustedPage else { cancelInteraction(); return }
+        let finger = recognizer.location(in: self)
+        lastTouch = finger
+        if panel != nil {
+            if let token, let index = index(at: finger), let web = webView {
+                Self.invoke(on: web, "choose", token: token, choice: options[index].id) { [weak web] outcome in
+                    if outcome as? Bool != true, let web { Self.invoke(on: web, "dismiss", token: token) }
+                }
+                clear(animated: true)
+            } else {
+                cancelInteraction(animated: true)
+            }
+            return
+        }
+        guard let candidate else { return }
+        token = candidate.token
+        firstTouch = finger
+        resetCandidate()
+        invoke("begin", token: candidate.token) { [weak self] value in
+            self?.receiveMenu(value, token: candidate.token, attempt: 0)
+        }
+    }
+
     @objc private func longPressed(_ recognizer: UILongPressGestureRecognizer) {
         guard isTrustedPage else { cancelInteraction(); return }
         let finger = recognizer.location(in: self)
         lastTouch = finger
         switch recognizer.state {
         case .began:
+            if panel != nil, token != nil {
+                firstTouch = finger
+                hasDragged = false
+                updateHovered(at: finger)
+                return
+            }
             guard let candidate else { return }
             token = candidate.token
             firstTouch = finger
