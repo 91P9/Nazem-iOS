@@ -308,6 +308,7 @@ struct NativeGlassSurface: UIViewRepresentable {
     @objc private func longPressed(_ recognizer: UILongPressGestureRecognizer) {
         guard isTrustedPage else { cancelInteraction(); return }
         let finger = recognizer.location(in: self)
+        let previousTouch = lastTouch
         lastTouch = finger
         switch recognizer.state {
         case .began:
@@ -326,6 +327,21 @@ struct NativeGlassSurface: UIViewRepresentable {
             }
         case .changed:
             if hypot(finger.x - firstTouch.x, finger.y - firstTouch.y) > 4 { hasDragged = true }
+            // A held finger scrolls the presented list directly, matching the
+            // account chooser gesture. Keep selection attached to the item now
+            // under the finger while recycling only the visible rows.
+            if hasDragged, let panel, let list = scroller, let layout {
+                let previous = panel.convert(previousTouch, from: self)
+                let current = panel.convert(finger, from: self)
+                let inside = panel.bounds.insetBy(dx: 0, dy: 0)
+                if inside.contains(previous), inside.contains(current), maxOffset(in: list) > 0 {
+                    let delta = layout.horizontal ? previous.x - current.x : previous.y - current.y
+                    let offset = layout.horizontal ? list.contentOffset.x : list.contentOffset.y
+                    let next = max(0, min(maxOffset(in: list), offset + delta))
+                    if layout.horizontal { list.contentOffset.x = next } else { list.contentOffset.y = next }
+                    renderVisibleRows()
+                }
+            }
             updateHovered(at: finger)
             updateEdgeClock()
         case .ended:
@@ -600,8 +616,8 @@ struct NativeGlassSurface: UIViewRepresentable {
         guard let index, let lens, let layout else { lens?.alpha = 0; return }
         feedback.selectionChanged()
         let frame = layout.frame(at: layout.visualIndex(index, count: options.count)).insetBy(dx: 1, dy: 1)
-        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.10, delay: 0,
-                       options: [.beginFromCurrentState, .allowUserInteraction]) {
+        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.075, delay: 0,
+                       options: [.beginFromCurrentState, .allowUserInteraction, .curveLinear]) {
             lens.frame = frame
             lens.alpha = 1
         }
