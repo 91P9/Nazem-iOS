@@ -53,11 +53,37 @@ html.nz-v2:not([data-nz-desktop="true"]) .v-tabs.nz-liquid-planbar .v-tab.v-tab-
   position:relative; z-index:1; background:transparent!important; color:var(--nz-ink)!important;
   border:0!important; box-shadow:none!important; min-height:44px; border-radius:12px;
 }
+/* Vuetify's rectangular interaction overlay sits above our rounded lens. */
+html.nz-v2:not([data-nz-desktop="true"]) .v-tabs.nz-liquid-planbar .v-tab::before {opacity:0!important;}
+html.nz-v2:not([data-nz-desktop="true"]) .v-tabs.nz-liquid-planbar .v-slide-group__content::before {box-sizing:border-box;}
 html.nz-v2:not([data-nz-desktop="true"]) .v-tabs.nz-liquid-planbar .v-tabs-slider-wrapper {visibility:hidden!important;}
 html.nz-v2[data-nz-theme="night"] .v-tabs.nz-liquid-planbar .v-slide-group__content::before {
   background:linear-gradient(155deg,rgba(157,191,208,.38),rgba(91,130,148,.24));border-color:rgba(218,241,249,.38);
 }
 @media(prefers-reduced-motion:reduce){html.nz-v2 .v-tabs.nz-liquid-planbar .v-slide-group__content::before {transition:none;}}
+/* Style the site's existing dropdown panels in place. There is no duplicate menu,
+   interception of gestures, or copying of student/account content. */
+html.nz-v2 .v-menu__content.menuable__content__active {
+  background:rgba(238,247,251,.94)!important;
+  border:1px solid rgba(179,202,214,.8)!important; border-radius:20px!important;
+  -webkit-backdrop-filter:blur(18px) saturate(145%); backdrop-filter:blur(18px) saturate(145%);
+  box-shadow:inset 0 1px 1px rgba(255,255,255,.9),0 12px 32px rgba(22,48,66,.22)!important;
+  -webkit-overflow-scrolling:touch;
+}
+html.nz-v2 .v-menu__content.menuable__content__active .v-list {
+  background:transparent!important; border:0!important; box-shadow:none!important;
+  border-radius:inherit!important;
+}
+html.nz-v2 .v-menu__content.menuable__content__active :is(.v-list-item,[role="option"],[role="menuitem"]) {
+  border-radius:12px; margin:2px 5px; width:auto;
+}
+html.nz-v2[data-nz-theme="night"] .v-menu__content.menuable__content__active {
+  background:rgba(35,45,56,.96)!important; border-color:rgba(168,195,212,.4)!important;
+  box-shadow:inset 0 1px 1px rgba(255,255,255,.16),0 12px 32px rgba(0,0,0,.42)!important;
+}
+@media(prefers-reduced-transparency:reduce){
+  html.nz-v2 .v-menu__content.menuable__content__active {background:var(--nz-card)!important;backdrop-filter:none;-webkit-backdrop-filter:none;}
+}
 /* Compact student plan categories into one readable row. */
 @media(max-width:760px){
  html.nz-v2:not([data-nz-desktop="true"]) .epf-type-tabs .v-slide-group__wrapper {overflow:hidden!important;}
