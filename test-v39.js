@@ -15,9 +15,13 @@ assert.match(ui,/if\(batchTimer!==null\)return;\s*batchTimer=setTimeout\(\(\)=>\
 assert.match(ui,/attendanceCardIndex=new Map|const index=new Map\(\)/);
 assert.match(layout,/v-data-table__mobile-row/);
 assert.match(layout,/v-tabs/);
-assert.match(layout,/nz-circle-mobile/);
+assert.match(layout,/nz-plan-cards/);
+assert.match(layout,/nz-circle-progress/);
+assert.doesNotMatch(layout,/nz-plan-tabs/);
+assert.match(layout,/isProgressLabel/);
 assert.match(layout,/epf-type-tabs \.v-slide-group__content/);
 assert.match(layout,/nz-circle-start/);
-assert.doesNotMatch(layout,/\.v-slide-group__content[\s\S]{0,100}transition:none!important/);
+assert.doesNotMatch(layout,/nz-plan-tabs \.v-slide-group__wrapper/);
+assert.match(layout,/aria-expanded/);
 console.log('PASS: attendance guards, desktop pageZoom and responsive layout checks');
 

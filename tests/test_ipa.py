@@ -39,6 +39,7 @@ class IPAVerification(unittest.TestCase):
         }
         self.entries["Info.plist"] = plistlib.dumps(plist)
         self.entries["Nazem"] = executable()
+        self.entries["LaunchScreen.storyboardc/Info.plist"] = b"test storyboard"
 
     def archive(self):
         with zipfile.ZipFile(self.path, "w") as ipa:
@@ -64,6 +65,12 @@ class IPAVerification(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, expected):
                     VERIFY(self.path, self.source)
 
+    def test_rejects_missing_launch_storyboard(self):
+        del self.entries["LaunchScreen.storyboardc/Info.plist"]
+        self.archive()
+        with self.assertRaisesRegex(ValueError, "compiled launch storyboard"):
+            VERIFY(self.path, self.source)
+
     def test_rejects_stale_resources(self):
         self.entries["nazem-ui.js"] = b"stale"
         self.archive()
@@ -74,6 +81,12 @@ class IPAVerification(unittest.TestCase):
         del self.entries["Assets.car"]
         self.archive()
         with self.assertRaisesRegex(ValueError, "missing required nonempty file"):
+            VERIFY(self.path, self.source)
+
+    def test_rejects_removed_glass_menu_bridge(self):
+        self.entries["native-glass-bridge.js"] = b"obsolete bridge"
+        self.archive()
+        with self.assertRaisesRegex(ValueError, "removed glass-menu bridge"):
             VERIFY(self.path, self.source)
 
     def test_rejects_wrong_app_identity(self):

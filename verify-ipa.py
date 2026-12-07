@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 APP = "Payload/Nazem.app/"
-RESOURCES = ("AppIcon.png", "nazem-ui.js", "nazem-v39.js", "native-glass-bridge.js")
+RESOURCES = ("AppIcon.png", "nazem-ui.js", "nazem-v39.js")
 REQUIRED_FILES = (*RESOURCES, "Nazem", "Info.plist", "Assets.car",
                   "AppIcon60x60@2x.png", "AppIcon60x60@3x.png")
 REQUIRED_METADATA = {
@@ -17,9 +17,10 @@ REQUIRED_METADATA = {
     "CFBundleName": "ناظم",
     "CFBundleDisplayName": "ناظم",
     "CFBundleIdentifier": "com.nazemviewer.qa32",
-    "CFBundleShortVersionString": "3.14",
-    "CFBundleVersion": "44",
+    "CFBundleShortVersionString": "3.16",
+    "CFBundleVersion": "46",
     "MinimumOSVersion": "17.0",
+    "UILaunchStoryboardName": "LaunchScreen",
     "UIDeviceFamily": [1],
 }
 MH_MAGIC_64 = 0xFEEDFACF
@@ -64,6 +65,8 @@ def verify_mach_o(data):
 def verify_ipa(path, source):
     with zipfile.ZipFile(path) as ipa:
         entries = ipa.namelist()
+        if APP + "native-glass-bridge.js" in entries:
+            raise ValueError("IPA must not include the removed glass-menu bridge.")
         if len(entries) != len(set(entries)):
             raise ValueError("IPA contains duplicate entries.")
         if failed := ipa.testzip():
@@ -72,6 +75,8 @@ def verify_ipa(path, source):
         for resource in REQUIRED_FILES:
             if APP + resource not in entries or ipa.getinfo(APP + resource).file_size == 0:
                 raise ValueError(f"IPA is missing required nonempty file {resource}.")
+        if not any(name.startswith(APP + "LaunchScreen.storyboardc/") for name in entries):
+            raise ValueError("IPA is missing the compiled launch storyboard.")
         for resource in RESOURCES:
             if ipa.read(APP + resource) != (source / resource).read_bytes():
                 raise ValueError(f"Packaged {resource} differs from the source.")

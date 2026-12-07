@@ -101,7 +101,7 @@ html.nz-v2[data-nz-theme="night"] .v-application :is(.v-input__slot,.v-select__s
     border-inline-end:1px solid color-mix(in srgb,var(--nz-outline) 58%,transparent)!important;
     border-start-end-radius:12px; border-end-end-radius:12px;
   }
-  /* Vuetify mobile tables render all fields of one circle inside one table row. */
+  /* Keep the previous compact treatment for other circle tables. */
   html.nz-v2:not([data-nz-desktop="true"]) .v-data-table__wrapper table.nz-circle-mobile {
     border-collapse:separate!important; border-spacing:0 14px!important;
   }
@@ -121,6 +121,64 @@ html.nz-v2[data-nz-theme="night"] .v-application :is(.v-input__slot,.v-select__s
     display:block; margin:8px 0 2px; padding:8px 12px; min-height:42px;
     border:1px solid var(--nz-outline); border-radius:10px; background:var(--nz-card);
     color:var(--nz-ink); font:inherit; font-weight:700; cursor:pointer;
+  }
+  /* Compact plan cards preserve the original cells and action controls. */
+  @media(max-width:760px){
+    html.nz-v2:not([data-nz-desktop="true"]) .v-data-table__wrapper table.nz-plan-cards {
+      border-collapse:separate!important; border-spacing:0 8px!important;
+    }
+    html.nz-v2:not([data-nz-desktop="true"]) table.nz-plan-cards tbody > tr.nz-plan-card {
+      display:grid!important; grid-template-columns:minmax(0,40%) minmax(0,60%);
+      overflow:hidden; border:1px solid var(--nz-outline,#d8d8d8); border-radius:14px;
+      background:var(--nz-card,#fff); padding:4px 10px; margin-bottom:8px;
+      box-shadow:0 2px 9px #0000000b;
+    }
+    html.nz-v2:not([data-nz-desktop="true"]) table.nz-plan-cards tr.nz-plan-card > td.v-data-table__mobile-row {
+      min-width:0; min-height:0!important; background:transparent!important; border:0!important;
+      display:flex!important; flex-direction:column; align-items:stretch!important;
+      gap:2px!important; padding:6px 5px!important; direction:rtl;
+    }
+    html.nz-v2:not([data-nz-desktop="true"]) table.nz-plan-cards .nz-circle-org {grid-column:1;grid-row:1;}
+    html.nz-v2:not([data-nz-desktop="true"]) table.nz-plan-cards .nz-circle-name {grid-column:2;grid-row:1;}
+    html.nz-v2:not([data-nz-desktop="true"]) table.nz-plan-cards .nz-circle-progress {grid-column:1;grid-row:2;}
+    html.nz-v2:not([data-nz-desktop="true"]) table.nz-plan-cards .nz-circle-actions {grid-column:2;grid-row:2;}
+    html.nz-v2:not([data-nz-desktop="true"]) table.nz-plan-cards tr.nz-plan-card > td.nz-circle-detail {
+      grid-column:auto; border-top:1px solid color-mix(in srgb,var(--nz-outline) 55%,transparent)!important;
+    }
+    html.nz-v2:not([data-nz-desktop="true"]) table.nz-plan-cards tr:not(.nz-circle-open) > td.nz-circle-detail {display:none!important;}
+    html.nz-v2:not([data-nz-desktop="true"]) table.nz-plan-cards .v-data-table__mobile-row__header {
+      color:var(--nz-muted)!important; font-size:12px!important; line-height:1.4; font-weight:650!important;
+    }
+    html.nz-v2:not([data-nz-desktop="true"]) table.nz-plan-cards .v-data-table__mobile-row__cell {
+      color:var(--nz-ink)!important; font-size:14px!important; line-height:1.5; min-width:0;
+      text-align:right!important; overflow-wrap:anywhere;
+    }
+    html.nz-v2:not([data-nz-desktop="true"]) table.nz-plan-cards .nz-circle-actions .v-data-table__mobile-row__cell {
+      display:flex; align-items:center; flex-wrap:wrap; gap:3px;
+    }
+    html.nz-v2:not([data-nz-desktop="true"]) table.nz-plan-cards .nz-circle-toggle {
+      display:inline-flex; align-items:center; justify-content:center; gap:5px; flex:none;
+      margin-inline-start:auto; min-height:40px; padding:6px 9px;
+      border:1px solid color-mix(in srgb,var(--nz-outline) 72%,transparent);
+      border-radius:10px; background:color-mix(in srgb,var(--nz-primary) 9%,var(--nz-card));
+      color:var(--nz-ink); font:inherit; font-size:12px; font-weight:700; cursor:pointer;
+    }
+    html.nz-v2:not([data-nz-desktop="true"]) table.nz-plan-cards .nz-circle-toggle::after {
+      content:''; width:6px; height:6px; border-right:1.5px solid currentColor;
+      border-bottom:1.5px solid currentColor; transform:rotate(45deg) translateY(-2px);
+    }
+    html.nz-v2:not([data-nz-desktop="true"]) table.nz-plan-cards .nz-circle-toggle[aria-expanded="true"]::after {
+      transform:rotate(225deg) translateY(-1px);
+    }
+    html.nz-v2:not([data-nz-desktop="true"]) table.nz-plan-cards .nz-circle-toggle:focus-visible {
+      outline:2px solid var(--nz-ink); outline-offset:2px;
+    }
+  }
+  @media(max-width:760px) and (prefers-reduced-motion:no-preference){
+    html.nz-v2:not([data-nz-desktop="true"]) table.nz-plan-cards tr.nz-circle-open > td.nz-circle-detail {
+      animation:nz-plan-detail-in 140ms ease-out both;
+    }
+    @keyframes nz-plan-detail-in {from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
   }
   /* Group each circle's fields into one card with a clear gap before the next. */
   html.nz-v2:not([data-nz-desktop="true"]) .v-data-table__wrapper table.nz-circle-groups {
@@ -165,21 +223,84 @@ html.nz-v2[data-nz-theme="night"] .v-application :is(.v-input__slot,.v-select__s
 }
 `;
   (document.head || document.documentElement).appendChild(style);
-  const normalizeLabel=value=>(value||'').replace(/\s+/g,' ').trim().replace(/[：:]+$/,'');
+  const normalizeLabel=value=>(value||'').replace(/[\u200e\u200f\u061c]/g,'').replace(/\s+/g,' ').trim().replace(/[：:]+$/,'');
+  const isProgressLabel=value=>/^نسبة\s*(?:الإنجاز|الانجاز|الإتمام|الاتمام)$/.test(value);
+  const cardClasses=['nz-circle-org','nz-circle-name','nz-circle-progress','nz-circle-actions','nz-circle-detail'];
+  const boundPlanToggles=new WeakSet();
+  function clearPlanCard(row){
+    row.classList.remove('nz-plan-card','nz-circle-open');
+    for(const cell of row.querySelectorAll(':scope > .v-data-table__mobile-row'))cell.classList.remove(...cardClasses);
+    row.querySelector('.nz-circle-toggle')?.remove();
+  }
   function decorateCircleTables(scope=document){
     const tables=scope.querySelectorAll('.v-data-table__wrapper table');
     for(const table of tables){
       let found=false;
       const mobileLabels=[...table.querySelectorAll('.v-data-table__mobile-row__header')]
         .map(node=>normalizeLabel(node.textContent));
-      const mobileCircles=mobileLabels.includes('الحلقة') && mobileLabels.includes('إجراءات');
-      table.classList.toggle('nz-circle-mobile',mobileCircles);
-      if(mobileCircles){
+      const mobileMode=window.innerWidth<=760 && document.documentElement.dataset.nzDesktop!=='true';
+      const mobileCircles=mobileMode && mobileLabels.includes('الحلقة') && mobileLabels.includes('إجراءات');
+      const mobilePlans=mobileMode && /^\/educational-plans(?:\/|$)/.test(location.pathname) && mobileLabels.includes('الجهة') && mobileLabels.includes('الحلقة') &&
+        mobileLabels.includes('إجراءات') && mobileLabels.some(isProgressLabel);
+      const wasPlanTable=table.classList.contains('nz-plan-cards');
+      const wasCircleTable=table.classList.contains('nz-circle-mobile');
+      table.classList.toggle('nz-plan-cards',mobilePlans);
+      table.classList.toggle('nz-circle-mobile',mobileCircles&&!mobilePlans);
+      if((wasPlanTable&&!mobilePlans)||(wasCircleTable&&(!mobileCircles||mobilePlans)))
+        for(const body of table.tBodies)for(const row of body.rows)clearPlanCard(row);
+      if(mobilePlans){
         table.classList.remove('nz-circle-groups');
         for(const body of table.tBodies) for(const row of body.rows){
           const cells=[...row.querySelectorAll(':scope > .v-data-table__mobile-row')];
+          const getLabel=cell=>normalizeLabel(cell.querySelector('.v-data-table__mobile-row__header')?.textContent);
+          const org=cells.find(cell=>getLabel(cell)==='الجهة');
+          const circle=cells.find(cell=>getLabel(cell)==='الحلقة');
+          const progress=cells.find(cell=>isProgressLabel(getLabel(cell)));
+          const actions=cells.find(cell=>getLabel(cell)==='إجراءات');
+          const actionContent=actions?.querySelector('.v-data-table__mobile-row__cell');
+          if(!org||!circle||!progress||!actions||!actionContent){
+            if(row.classList.contains('nz-plan-card'))clearPlanCard(row);
+            continue;
+          }
+          row.classList.add('nz-plan-card');
+          for(const cell of cells){
+            cell.classList.toggle('nz-circle-org',cell===org);
+            cell.classList.toggle('nz-circle-name',cell===circle);
+            cell.classList.toggle('nz-circle-progress',cell===progress);
+            cell.classList.toggle('nz-circle-actions',cell===actions);
+            cell.classList.toggle('nz-circle-detail',![org,circle,progress,actions].includes(cell));
+          }
+          let button=actionContent.querySelector('.nz-circle-toggle');
+          if(!button){
+            button=document.createElement('button');
+            button.type='button';button.className='nz-circle-toggle';
+            actionContent.appendChild(button);
+          }
+          const expanded=row.classList.contains('nz-circle-open');
+          const buttonText=expanded?'إخفاء':'تفاصيل';
+          const buttonLabel=expanded?'إخفاء تفاصيل الحلقة':'إظهار تفاصيل الحلقة';
+          if(button.textContent!==buttonText)button.textContent=buttonText;
+          if(button.getAttribute('aria-expanded')!==String(expanded))button.setAttribute('aria-expanded',String(expanded));
+          if(button.getAttribute('aria-label')!==buttonLabel)button.setAttribute('aria-label',buttonLabel);
+          if(!boundPlanToggles.has(button)){
+            boundPlanToggles.add(button);
+            button.addEventListener('click',event=>{
+              event.stopPropagation();
+              const open=row.classList.toggle('nz-circle-open');
+              button.setAttribute('aria-expanded',String(open));
+              button.setAttribute('aria-label',open?'إخفاء تفاصيل الحلقة':'إظهار تفاصيل الحلقة');
+              button.textContent=open?'إخفاء':'تفاصيل';
+            });
+          }
+        }
+        continue;
+      }
+      if(mobileCircles){
+        table.classList.remove('nz-circle-groups');
+        for(const body of table.tBodies)for(const row of body.rows){
+          const cells=[...row.querySelectorAll(':scope > .v-data-table__mobile-row')];
           const actions=cells.find(cell=>normalizeLabel(cell.querySelector('.v-data-table__mobile-row__header')?.textContent)==='إجراءات');
-          if(!actions || !cells.some(cell=>normalizeLabel(cell.querySelector('.v-data-table__mobile-row__header')?.textContent)==='الحلقة'))continue;
+          if(!actions||!cells.some(cell=>normalizeLabel(cell.querySelector('.v-data-table__mobile-row__header')?.textContent)==='الحلقة'))continue;
           for(const cell of cells){
             const label=normalizeLabel(cell.querySelector('.v-data-table__mobile-row__header')?.textContent);
             cell.classList.toggle('nz-circle-detail',!['الحلقة','الجهة','إجراءات'].includes(label));
@@ -234,9 +355,11 @@ html.nz-v2[data-nz-theme="night"] .v-application :is(.v-input__slot,.v-select__s
   new MutationObserver(records=>{
     if(records.some(record=>{
       const target=record.target.nodeType===1?record.target:record.target.parentElement;
-      return !!target?.closest?.('.v-data-table__wrapper')||
+      return !!target?.closest?.('.v-data-table__wrapper,.v-tabs')||
         [...record.addedNodes].some(node=>node.nodeType===1&&
-          (node.matches?.('.v-data-table__wrapper,table')||node.querySelector?.('.v-data-table__wrapper table')));
+          (node.matches?.('.v-data-table__wrapper,table,.v-tabs')||node.querySelector?.('.v-data-table__wrapper table,.v-tabs')));
     }))scheduleCircleDecoration();
   }).observe(document.body||root,{childList:true,subtree:true});
+  new MutationObserver(scheduleCircleDecoration).observe(document.documentElement,{attributes:true,attributeFilter:['data-nz-desktop']});
+  window.addEventListener('resize',scheduleCircleDecoration,{passive:true});
 })();

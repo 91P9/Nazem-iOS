@@ -10,7 +10,7 @@
 html.nz-v2 {color-scheme:light; -webkit-text-size-adjust:100%; text-size-adjust:100%;}
 html.nz-v2[data-nz-theme="night"] {color-scheme:dark;}
 /* Keep page scale fixed while preserving ordinary horizontal and vertical pans. */
-html.nz-v2, html.nz-v2 body, html.nz-v2 :is(.v-application,.v-menu__content,.v-navigation-drawer,.v-dialog) {
+html.nz-v2:not([data-nz-pinch-zoom="true"]), html.nz-v2:not([data-nz-pinch-zoom="true"]) body, html.nz-v2:not([data-nz-pinch-zoom="true"]) :is(.v-application,.v-menu__content,.v-navigation-drawer,.v-dialog) {
   touch-action:pan-x pan-y;
 }
 html.nz-v2, html.nz-v2 body, html.nz-v2 #app, html.nz-v2 .v-application {
@@ -375,13 +375,14 @@ html.nz-v2 .nz-has-search {position:relative;}
       'attendance-ring': '#7659A8', 'attendance-selected': '#E8E0F2',
     },
   };
-  let prefs = { theme:'original', desktop:false, keyboard:true, scale:1 };
+  let prefs = { theme:'original', desktop:false, keyboard:true, scale:1, pinchZoom:false };
 
   function apply(patch) {
     prefs = {...prefs, ...patch};
     const theme = Object.hasOwn(palettes, prefs.theme) ? prefs.theme : 'original';
     root.dataset.nzTheme = theme;
     root.dataset.nzDesktop = String(prefs.desktop);
+    root.dataset.nzPinchZoom = String(!!prefs.pinchZoom);
     for (const [key, value] of Object.entries({...sharedColors, ...palettes[theme]})) {
       root.style.setProperty('--nz-' + key, value);
     }
@@ -408,7 +409,7 @@ html.nz-v2 .nz-has-search {position:relative;}
         return key === 'viewport-fit' || key === 'interactive-widget';
       });
       const content = [
-        'width=device-width', 'initial-scale=1', 'minimum-scale=1', 'maximum-scale=1', 'user-scalable=no',
+        'width=device-width', 'initial-scale=1', ...(prefs.pinchZoom ? ['minimum-scale=0.5','maximum-scale=5','user-scalable=yes'] : ['minimum-scale=1','maximum-scale=1','user-scalable=no']),
         ...preservedOptions,
       ].join(',');
       if (viewport.content !== content) viewport.content = content;

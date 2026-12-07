@@ -39,8 +39,8 @@ extension UIColor {
     func setScale(_ value: Double) { if desktop { desktopScale=value } else { normalScale=value } }
     @Published var opacity = UserDefaults.standard.object(forKey:"nz.opacity") as? Double ?? 0.35 { didSet { UserDefaults.standard.set(opacity,forKey:"nz.opacity") } }
     @Published var desktop = UserDefaults.standard.bool(forKey:"nz.desktop") { didSet { UserDefaults.standard.set(desktop,forKey:"nz.desktop") } }
+    @Published var pinchZoom = UserDefaults.standard.bool(forKey:"nz.pinchZoom") { didSet { UserDefaults.standard.set(pinchZoom,forKey:"nz.pinchZoom") } }
     @Published var keyboard = UserDefaults.standard.object(forKey:"nz.keyboard") as? Bool ?? true { didSet { UserDefaults.standard.set(keyboard,forKey:"nz.keyboard") } }
-    @Published var glassMenus = UserDefaults.standard.bool(forKey:"nz.glassMenus.experimental") { didSet { UserDefaults.standard.set(glassMenus,forKey:"nz.glassMenus.experimental") } }
     @Published var profiles: [Profile] = (try? JSONDecoder().decode([Profile].self,from:UserDefaults.standard.data(forKey:"nz.profiles") ?? Data())) ?? [] { didSet { UserDefaults.standard.set(try? JSONEncoder().encode(profiles),forKey:"nz.profiles") } }
     var palette: Palette {
         let resolved = followsSystem ? (systemIsDark ? "night" : "original") : theme
@@ -60,7 +60,7 @@ extension UIColor {
         if theme != savedTheme { defaults.set(theme, forKey: "nz.theme") }
     }
 
-    func reset() { theme="original"; followsSystem=false; normalScale=1; desktopScale=1; opacity=0.35; desktop=false; keyboard=true; glassMenus=false }
+    func reset() { theme="original"; followsSystem=false; normalScale=1; desktopScale=1; opacity=0.35; desktop=false; keyboard=true; pinchZoom=false }
 }
 
 enum PendingChanges {
@@ -69,7 +69,6 @@ enum PendingChanges {
 
 @MainActor final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
     let web: WKWebView
-    let glassTouchRelay: GlassTouchRelay
     @Published var error: String? = nil
     @Published var back = false
     @Published var busy = false
@@ -93,12 +92,9 @@ enum PendingChanges {
         profileID = profile.id
         desktopMode = desktop
         let c = WKWebViewConfiguration()
-        let relay = GlassTouchRelay()
-        relay.install(on: c.userContentController)
-        glassTouchRelay = relay
         c.defaultWebpagePreferences.preferredContentMode = desktop ? .desktop : .mobile
         c.websiteDataStore = WKWebsiteDataStore(forIdentifier:profile.id)
-        c.ignoresViewportScaleLimits = false
+        c.ignoresViewportScaleLimits = true
         let fixedViewport = """
         (() => {
           if (location.origin !== 'https://nazem-plus.com') return;
@@ -127,9 +123,6 @@ enum PendingChanges {
             c.userContentController.addUserScript(WKUserScript(source:js+initializeProfile,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
         }
         if let extra=Bundle.main.url(forResource:"nazem-v39",withExtension:"js"),let code=try? String(contentsOf:extra,encoding:.utf8) {
-            c.userContentController.addUserScript(WKUserScript(source:code,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
-        }
-        if let bridge=Bundle.main.url(forResource:"native-glass-bridge",withExtension:"js"),let code=try? String(contentsOf:bridge,encoding:.utf8) {
             c.userContentController.addUserScript(WKUserScript(source:code,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
         }
         web=WKWebView(frame:.zero,configuration:c)
@@ -167,7 +160,6 @@ enum PendingChanges {
     func setActive(_ flag: Bool) {
         guard active != flag else { return }
         active = flag
-        glassTouchRelay.setScreenActive(flag)
         identityTimer?.invalidate()
         identityTimer = nil
         inspection = nil
@@ -214,8 +206,13 @@ enum PendingChanges {
     }
     func apply(_ p: Preferences) {
         let a=p.palette
-        let d:[String:Any]=["theme":a.id,"primary":"#"+a.hex,"surface":"#"+a.surface,"ink":"#"+a.ink,"dark":a.dark,"opacity":p.opacity,"desktop":p.desktop,"keyboard":p.keyboard,"scale":1,"profileId":profileID.uuidString]
+        let d:[String:Any]=["theme":a.id,"primary":"#"+a.hex,"surface":"#"+a.surface,"ink":"#"+a.ink,"dark":a.dark,"opacity":p.opacity,"desktop":p.desktop,"keyboard":p.keyboard,"pinchZoom":p.pinchZoom,"scale":1,"profileId":profileID.uuidString]
         if let data=try? JSONSerialization.data(withJSONObject:d),let json=String(data:data,encoding:.utf8) { settings=json }
+        if web.scrollView.pinchGestureRecognizer?.isEnabled != p.pinchZoom {
+            web.scrollView.pinchGestureRecognizer?.isEnabled = p.pinchZoom
+            if !p.pinchZoom { web.scrollView.setZoomScale(1, animated: false) }
+        }
+        web.scrollView.bouncesZoom = p.pinchZoom
         let newZoom = CGFloat(p.desktop ? max(0.75, min(1.75, p.desktopScale)) : 1.0)
         if abs(web.pageZoom - newZoom) > 0.001 { web.pageZoom = newZoom }
         web.configuration.defaultWebpagePreferences.preferredContentMode = p.desktop ? .desktop : .mobile
@@ -329,7 +326,6 @@ enum PendingChanges {
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-        glassTouchRelay.cancelInteraction()
         currentNavigation = navigation
         navigationGeneration += 1
         inspection = nil
@@ -345,7 +341,6 @@ enum PendingChanges {
         refreshBackAvailability()
         error = nil
         applyPageSettings()
-        glassTouchRelay.refreshBridge()
         inspect()
         let position = restore
         restore = nil
@@ -372,7 +367,6 @@ enum PendingChanges {
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        glassTouchRelay.cancelInteraction()
         navigationGeneration += 1
         inspection = nil
         currentNavigation = nil
@@ -522,6 +516,7 @@ struct MainScreen:View {
             .onChange(of: p.opacity) { _ in apply() }
             .onChange(of: p.desktop) { _ in apply() }
             .onChange(of: p.keyboard) { _ in apply() }
+            .onChange(of: p.pinchZoom) { _ in apply() }
     }
 
     private var presentedContent: some View {
@@ -736,9 +731,7 @@ struct BrowserScreen:View {
             .disabled(transitioning)
             if browser.busy {ProgressView().progressViewStyle(.linear)}
             if let error=browser.error {Text(error).font(.caption).padding(8);Button("إعادة المحاولة",action:reload).disabled(transitioning)}
-            NativeGlassSurface(web: browser.web, touchRelay: browser.glassTouchRelay,
-                               active: p.glassMenus && !transitioning,
-                               glassOpacity: p.opacity, glassTint: UIColor(rgb:p.palette.hex))
+            WebSurface(web: browser.web)
                 .id(browser.profileID)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .allowsHitTesting(!transitioning)
@@ -907,6 +900,8 @@ struct SettingsScreen:View {
                         }
 
                         settingsCard(title:"عرض الموقع",subtitle:"اختر عرض الموقع المعتاد أو نسخة سطح المكتب.",icon:"rectangle.inset.filled") {
+                            Toggle("تكبير وتصغير الصفحة بالأصابع",isOn:$p.pinchZoom).tint(p.palette.color)
+                            Text("بعد التفعيل، باعد أو قرّب إصبعيك لتغيير حجم الصفحة.").font(.caption).foregroundStyle(.secondary)
                             Toggle("عرض نسخة سطح المكتب",isOn:$p.desktop).tint(p.palette.color)
                             if p.desktop {
                                 HStack { Text("تكبير سطح المكتب"); Spacer(); Text("\(Int(p.desktopScale*100))٪").monospacedDigit().foregroundStyle(.secondary) }
@@ -925,8 +920,6 @@ struct SettingsScreen:View {
                         }
 
                         settingsCard(title:"الإدخال",subtitle:"خيارات القوائم والبحث.",icon:"hand.tap") {
-                            Toggle("قوائم زجاجية تجريبية",isOn:$p.glassMenus).tint(p.palette.color)
-                            Text("تطبق على قوائم الاختيار المدعومة. عند وجود مشكلة أوقفها للعودة إلى قوائم الموقع.").font(.caption).foregroundStyle(.secondary)
                             Toggle("فتح القوائم دون لوحة مفاتيح",isOn:$p.keyboard).tint(p.palette.color)
                             Text("يمكنك استخدام زر البحث داخل القائمة عند الحاجة.").font(.caption).foregroundStyle(.secondary)
                         }

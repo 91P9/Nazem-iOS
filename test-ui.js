@@ -241,6 +241,12 @@ async function check(){
   assert.match(f.viewport.content,/maximum-scale=1/);
   assert.match(f.viewport.content,/user-scalable=no/);
   assert.match(f.viewport.content,/viewport-fit=cover/);
+  f.api.apply({pinchZoom:true});
+  assert.match(f.viewport.content,/maximum-scale=5/);
+  assert.match(f.viewport.content,/user-scalable=yes/);
+  f.api.apply({pinchZoom:false});
+  assert.match(f.viewport.content,/maximum-scale=1/);
+  assert.match(f.viewport.content,/user-scalable=no/);
   api.apply({desktop:false,scale:1.2,theme:'sand'});
   assert.equal(f.vars['--nz-scale'],'1.2');
   assert.equal(f.vars['--nz-drawer-bg'],'#594330');
