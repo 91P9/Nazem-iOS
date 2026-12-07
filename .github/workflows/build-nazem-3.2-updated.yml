@@ -1,4 +1,4 @@
-name: Build Nazem 3.16 — compact plan cards
+name: Build Nazem 3.17 — compact plan cards
 
 on:
   workflow_dispatch:
@@ -12,6 +12,7 @@ on:
       - codex/nazem-3.12-navigation-cards
       - codex/nazem-3.13-compact-circles
       - codex/nazem-3.16-plan-cards
+      - codex/nazem-3.17-glass-tabs
 
 permissions:
   contents: read
@@ -42,7 +43,7 @@ jobs:
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: ناظم 46
-          path: ناظم 46.ipa
+          name: ناظم 47
+          path: ناظم 47.ipa
           if-no-files-found: error
 

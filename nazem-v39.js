@@ -32,6 +32,32 @@ html.nz-v2:not([data-nz-desktop="true"]) .v-tabs:not(.epf-type-tabs) .v-tab {
 html.nz-v2:not([data-nz-desktop="true"]) .v-tabs:not(.epf-type-tabs) .v-tab--active {
   background:var(--nz-primary)!important; color:var(--nz-on-primary)!important;
 }
+/* One visual treatment for the existing plan tabs. The original controls remain interactive. */
+html.nz-v2:not([data-nz-desktop="true"]) .v-tabs.nz-liquid-planbar .v-tabs-bar {
+  background:rgba(31,71,94,.16)!important; border:1px solid rgba(98,139,160,.4)!important;
+  border-radius:18px!important; padding:4px!important; min-height:52px;
+  -webkit-backdrop-filter:blur(14px) saturate(155%); backdrop-filter:blur(14px) saturate(155%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.65),0 5px 16px rgba(14,46,63,.12);
+}
+html.nz-v2:not([data-nz-desktop="true"]) .v-tabs.nz-liquid-planbar .v-slide-group__content {position:relative;isolation:isolate;}
+html.nz-v2:not([data-nz-desktop="true"]) .v-tabs.nz-liquid-planbar .v-slide-group__content::before {
+  content:""; position:absolute; z-index:0; left:0; top:3px; bottom:3px;
+  width:var(--nz-lens-width,0px); transform:translate3d(var(--nz-lens-x,0px),0,0);
+  opacity:var(--nz-lens-visible,0); pointer-events:none; border-radius:13px;
+  background:linear-gradient(155deg,rgba(255,255,255,.70),rgba(188,216,227,.32));
+  border:1px solid rgba(255,255,255,.75); box-shadow:inset 0 1px 1px rgba(255,255,255,.9),0 4px 12px rgba(13,44,61,.15);
+  transition:transform 280ms cubic-bezier(.22,1,.36,1),width 280ms cubic-bezier(.22,1,.36,1),opacity 120ms ease;
+}
+html.nz-v2:not([data-nz-desktop="true"]) .v-tabs.nz-liquid-planbar .v-tab,
+html.nz-v2:not([data-nz-desktop="true"]) .v-tabs.nz-liquid-planbar .v-tab.v-tab--active {
+  position:relative; z-index:1; background:transparent!important; color:var(--nz-ink)!important;
+  border:0!important; box-shadow:none!important; min-height:44px; border-radius:12px;
+}
+html.nz-v2:not([data-nz-desktop="true"]) .v-tabs.nz-liquid-planbar .v-tabs-slider-wrapper {visibility:hidden!important;}
+html.nz-v2[data-nz-theme="night"] .v-tabs.nz-liquid-planbar .v-slide-group__content::before {
+  background:linear-gradient(155deg,rgba(157,191,208,.38),rgba(91,130,148,.24));border-color:rgba(218,241,249,.38);
+}
+@media(prefers-reduced-motion:reduce){html.nz-v2 .v-tabs.nz-liquid-planbar .v-slide-group__content::before {transition:none;}}
 /* Compact student plan categories into one readable row. */
 @media(max-width:760px){
  html.nz-v2:not([data-nz-desktop="true"]) .epf-type-tabs .v-slide-group__wrapper {overflow:hidden!important;}
@@ -345,6 +371,44 @@ html.nz-v2[data-nz-theme="night"] .v-application :is(.v-input__slot,.v-select__s
       table.classList.toggle('nz-circle-groups',found);
     }
   }
+  // Draw a single decorative lens behind the site's own tabs. No touch events
+  // are captured or cancelled: Vuetify owns clicking, scrolling and selection.
+  let lensFrame=0;
+  function updatePlanLens(){
+    lensFrame=0;
+    if(!/^\/educational-plans(?:\/|$)/.test(location.pathname)){
+      document.querySelectorAll('.v-tabs.nz-liquid-planbar').forEach(bar=>bar.classList.remove('nz-liquid-planbar'));
+      return;
+    }
+    for(const bar of document.querySelectorAll('.v-tabs:not(.epf-type-tabs)')){
+      const content=bar.querySelector('.v-slide-group__content');
+      if(!content)continue;
+      const tabs=[...content.querySelectorAll('.v-tab')];
+      const labels=tabs.map(t=>(t.textContent||'').replace(/\s+/g,' ').trim());
+      const matches=labels.filter(t=>/^(?:عرض الخطط|قائمة الخطط|إضافة خطة|إضافة خطط|متابعة الخطط|إيقاف الخطط)$/.test(t)).length;
+      if(matches<2){if(bar.classList.contains('nz-liquid-planbar'))bar.classList.remove('nz-liquid-planbar');continue;}
+      const active=tabs.find(t=>t.classList.contains('v-tab--active')||t.getAttribute('aria-selected')==='true');
+      if(!bar.classList.contains('nz-liquid-planbar'))bar.classList.add('nz-liquid-planbar');
+      if(!active){content.style.setProperty('--nz-lens-visible','0');continue;}
+      const a=active.getBoundingClientRect(), c=content.getBoundingClientRect();
+      if(a.width<=0||c.width<=0){content.style.setProperty('--nz-lens-visible','0');continue;}
+      content.style.setProperty('--nz-lens-x',`${Math.round((a.left-c.left)*100)/100}px`);
+      content.style.setProperty('--nz-lens-width',`${Math.round(a.width*100)/100}px`);
+      content.style.setProperty('--nz-lens-visible','1');
+    }
+  }
+  function schedulePlanLens(){if(!lensFrame)lensFrame=requestAnimationFrame(updatePlanLens);}
+  const lensObserver=new MutationObserver(records=>{
+    if(records.some(record=>{
+      const target=record.target.nodeType===1?record.target:record.target.parentElement;
+      return target?.closest?.('.v-tabs') || [...record.addedNodes].some(node=>node.nodeType===1&&(node.matches?.('.v-tabs')||node.querySelector?.('.v-tabs')));
+    }))schedulePlanLens();
+  });
+  lensObserver.observe(document.body||document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['class','aria-selected']});
+  window.addEventListener('resize',schedulePlanLens,{passive:true});
+  window.addEventListener('pageshow',schedulePlanLens,{passive:true});
+  window.addEventListener('popstate',schedulePlanLens,{passive:true});
+  schedulePlanLens();
   let circleDecorationQueued=false;
   function scheduleCircleDecoration(){
     if(circleDecorationQueued)return;
