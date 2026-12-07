@@ -1,4 +1,4 @@
-name: Build Nazem 3.21 — compact plan cards
+name: Build Nazem 3.22 — compact plan cards
 
 on:
   workflow_dispatch:
@@ -17,6 +17,7 @@ on:
       - codex/nazem-3.19-drag-lens
       - codex/nazem-3.20-drag-performance
       - codex/nazem-3.21-student-cards
+      - codex/nazem-3.22-scroll-and-spacing
 
 permissions:
   contents: read
@@ -42,13 +43,19 @@ jobs:
           done
           python3 -m unittest discover -s tests -p 'test_ipa.py'
 
+      - name: Test layout with WebKit
+        run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install webkit
+          node tests/webkit_layout.cjs
+
       - name: Build IPA
         run: bash build.sh
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: ناظم 51
-          path: ناظم 51.ipa
+          name: ناظم 52
+          path: ناظم 52.ipa
           if-no-files-found: error
 

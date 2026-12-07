@@ -61,8 +61,8 @@ html.nz-v2[data-nz-theme="night"] .v-tabs.nz-liquid-planbar .v-slide-group__cont
   background:linear-gradient(155deg,rgba(157,191,208,.38),rgba(91,130,148,.24));border-color:rgba(218,241,249,.38);
 }
 html.nz-v2 .v-tabs.nz-liquid-planbar.nz-plan-dragging .v-slide-group__content::before {transition:none!important;}
-html.nz-v2 .v-tabs.nz-liquid-planbar.nz-plan-dragging .v-slide-group__wrapper {overflow-x:auto!important;scrollbar-width:none;-webkit-overflow-scrolling:touch;}
-html.nz-v2 .v-tabs.nz-liquid-planbar.nz-plan-dragging .v-slide-group__wrapper::-webkit-scrollbar {display:none;}
+html.nz-v2 .v-tabs.nz-liquid-planbar .v-slide-group__wrapper {overflow-x:auto!important;scrollbar-width:none;-webkit-overflow-scrolling:touch;}
+html.nz-v2 .v-tabs.nz-liquid-planbar .v-slide-group__wrapper::-webkit-scrollbar {display:none;}
 @media(prefers-reduced-motion:reduce){html.nz-v2 .v-tabs.nz-liquid-planbar .v-slide-group__content::before {transition:none;}}
 /* Style the site's existing dropdown panels in place. There is no duplicate menu,
    interception of gestures, or copying of student/account content. */
@@ -185,12 +185,14 @@ html.nz-v2[data-nz-theme="night"] .v-application :is(.v-input__slot,.v-select__s
       border-radius:16px;background:var(--nz-card,#fff);box-shadow:0 3px 12px #0000000d;
     }
     html.nz-v2:not([data-nz-desktop="true"]) table.nz-student-cards tr.nz-student-card > td.v-data-table__mobile-row {
-      background:transparent!important;min-width:0!important;gap:12px!important;line-height:1.5!important;
+      background:transparent!important;min-width:0!important;min-height:0!important;height:auto!important;
+      grid-template-columns:minmax(0,52%) minmax(0,48%)!important;gap:8px!important;
+      align-items:center!important;padding:9px 12px!important;line-height:1.45!important;
       border-bottom:1px solid color-mix(in srgb,var(--nz-outline) 60%,transparent)!important;
     }
     html.nz-v2:not([data-nz-desktop="true"]) table.nz-student-cards tr.nz-student-card > td.v-data-table__mobile-row:last-child {border-bottom:0!important;}
-    html.nz-v2:not([data-nz-desktop="true"]) table.nz-student-cards .v-data-table__mobile-row__header {min-width:0!important;max-width:52%;overflow-wrap:break-word!important;}
-    html.nz-v2:not([data-nz-desktop="true"]) table.nz-student-cards .v-data-table__mobile-row__cell {min-width:0!important;max-width:60%;overflow-wrap:break-word!important;}
+    html.nz-v2:not([data-nz-desktop="true"]) table.nz-student-cards .v-data-table__mobile-row__header {min-width:0!important;max-width:100%!important;overflow-wrap:break-word!important;}
+    html.nz-v2:not([data-nz-desktop="true"]) table.nz-student-cards .v-data-table__mobile-row__cell {min-width:0!important;max-width:100%!important;overflow-wrap:break-word!important;}
   }
   /* Compact plan cards preserve the original cells and action controls. */
   @media(max-width:760px){
@@ -432,7 +434,7 @@ html.nz-v2[data-nz-theme="night"] .v-application :is(.v-input__slot,.v-select__s
   function endPlanDrag(commit){
     const d=planDrag;if(!d)return;
     clearTimeout(d.timer);cancelAnimationFrame(d.frame);cancelAnimationFrame(d.edgeFrame);
-    if(d.wrapper)d.wrapper.scrollLeft=d.initialScroll;
+    if(!commit&&d.wrapper)d.wrapper.scrollLeft=d.initialScroll;
     planDrag=null;
     d.bar.classList.remove('nz-plan-dragging');
     if(d.dragging){
