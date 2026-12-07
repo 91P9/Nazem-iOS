@@ -379,7 +379,7 @@ html.nz-v2 .nz-has-search {position:relative;}
 
   function apply(patch) {
     prefs = {...prefs, ...patch};
-    const theme = Object.hasOwn(palettes, prefs.theme) ? prefs.theme : 'original';
+    const theme = Object.prototype.hasOwnProperty.call(palettes, prefs.theme) ? prefs.theme : 'original';
     root.dataset.nzTheme = theme;
     root.dataset.nzDesktop = String(prefs.desktop);
     root.dataset.nzPinchZoom = String(!!prefs.pinchZoom);
