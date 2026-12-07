@@ -4,6 +4,7 @@ const path=require('path');
 (async()=>{
  const browser=await webkit.launch({headless:true});
  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
  const pageHtml=`<!doctype html><html class="nz-v2" data-nz-desktop="false" dir="rtl"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>
  :root{--nz-outline:#ccd5db;--nz-card:#fff;--nz-ink:#123;--nz-primary:#345;--nz-muted:#667;--nz-on-primary:#fff}
  *{box-sizing:border-box}body{margin:0;font:16px sans-serif}.v-tabs-bar{display:flex;width:320px}.v-slide-group__wrapper{overflow:hidden;width:260px}.v-slide-group__content{display:flex;width:max-content}.v-tab{width:110px;flex:0 0 110px;height:48px;display:flex;align-items:center}.v-slide-group__prev,.v-slide-group__next{width:30px}.v-data-table__mobile-row{height:48px}.v-data-table__mobile-row__header,.v-data-table__mobile-row__cell{max-width:50%}table{width:100%}
@@ -11,7 +12,7 @@ const path=require('path');
  await page.route('https://nazem-plus.com/**',route=>route.fulfill({status:200,contentType:'text/html',body:pageHtml}));
  await page.goto('https://nazem-plus.com/educational-plans');
  await page.addScriptTag({path:path.resolve('nazem-v39.js')});
- await page.waitForSelector('.nz-liquid-planbar');await page.waitForSelector('.nz-student-card');
+ await page.waitForTimeout(1000);if(!await page.locator('.nz-liquid-planbar').count())throw Error('lens missing: '+JSON.stringify({errors, origin:await page.evaluate(()=>location.origin), path:await page.evaluate(()=>location.pathname), classes:await page.locator('.v-tabs').getAttribute('class'), style:await page.locator('#nazem-v39-layout').count()}));await page.waitForSelector('.nz-student-card');
  const size=await page.locator('.nz-student-card .v-data-table__mobile-row').nth(1).evaluate(e=>({height:e.getBoundingClientRect().height,header:e.querySelector('.v-data-table__mobile-row__header').getBoundingClientRect().width,total:e.getBoundingClientRect().width}));
  if(size.height>180||size.header<size.total*.35)throw new Error('Student field cramped: '+JSON.stringify(size));
  const start=await page.locator('.v-tab--active').boundingBox(), wrap=await page.locator('.v-slide-group__wrapper').boundingBox();
