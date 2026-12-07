@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.INTERNET"/>
+  <application android:label="ناظم" android:icon="@drawable/app_icon" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:supportsRtl="true">
+    <activity android:name=".MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
+    <activity android:name=".ProfileActivity$P0" android:process=":account0" android:exported="false"/>
+    <activity android:name=".ProfileActivity$P1" android:process=":account1" android:exported="false"/>
+    <activity android:name=".ProfileActivity$P2" android:process=":account2" android:exported="false"/>
+    <activity android:name=".ProfileActivity$P3" android:process=":account3" android:exported="false"/>
+  </application>
+</manifest>
