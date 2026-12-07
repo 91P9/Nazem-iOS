@@ -16,7 +16,7 @@ const path=require('path');
  const size=await page.locator('.nz-student-card .v-data-table__mobile-row').nth(1).evaluate(e=>({height:e.getBoundingClientRect().height,header:e.querySelector('.v-data-table__mobile-row__header').getBoundingClientRect().width,total:e.getBoundingClientRect().width}));
  if(size.height>180||size.header<size.total*.35)throw new Error('Student field cramped: '+JSON.stringify(size));
  const start=await page.locator('.v-tab--active').boundingBox(), wrap=await page.locator('.v-slide-group__wrapper').boundingBox();
- const emit=async(type,x,y)=>page.evaluate(({type,x,y})=>{const t=new Touch({identifier:7,target:window.targetTab,clientX:x,clientY:y,pageX:x,pageY:y});window.targetTab.dispatchEvent(new TouchEvent(type,{bubbles:true,cancelable:true,touches:type==='touchend'?[]:[t],changedTouches:[t],targetTouches:type==='touchend'?[]:[t]}));},{type,x,y});
+ const emit=async(type,x,y)=>page.evaluate(({type,x,y})=>{const t={identifier:7,target:window.targetTab,clientX:x,clientY:y,pageX:x,pageY:y};const e=new Event(type,{bubbles:true,cancelable:true});Object.defineProperties(e,{touches:{value:type==='touchend'?[]:[t]},changedTouches:{value:[t]},targetTouches:{value:type==='touchend'?[]:[t]}});window.targetTab.dispatchEvent(e);},{type,x,y});
  await page.evaluate(()=>window.targetTab=document.querySelector('.v-tab--active'));
  await emit('touchstart',start.x+start.width/2,start.y+start.height/2);await page.waitForTimeout(220);
  await emit('touchmove',wrap.x+2,start.y+start.height/2);await page.waitForTimeout(700);
