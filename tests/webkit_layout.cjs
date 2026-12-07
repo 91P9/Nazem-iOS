@@ -12,7 +12,7 @@ const path=require('path');
  await page.route('https://nazem-plus.com/**',route=>route.fulfill({status:200,contentType:'text/html',body:pageHtml}));
  await page.goto('https://nazem-plus.com/educational-plans');
  await page.addScriptTag({path:path.resolve('nazem-v39.js')});
- await page.waitForTimeout(1000);if(!await page.locator('.nz-liquid-planbar').count())throw Error('lens missing: '+JSON.stringify({errors, origin:await page.evaluate(()=>location.origin), path:await page.evaluate(()=>location.pathname), classes:await page.locator('.v-tabs').getAttribute('class'), style:await page.locator('#nazem-v39-layout').count()}));await page.waitForSelector('.nz-student-card');
+ await page.waitForTimeout(1000);if(!await page.locator('.nz-liquid-planbar').count())throw Error('lens missing: '+JSON.stringify({errors, origin:await page.evaluate(()=>location.origin), path:await page.evaluate(()=>location.pathname), classes:await page.locator('.v-tabs').getAttribute('class'), style:await page.locator('#nazem-v39-layout').count(),labels:await page.locator('.v-tab').allTextContents(), flag:await page.evaluate(()=>window.__nazem39),student:await page.locator('.nz-student-card').count()}));await page.waitForSelector('.nz-student-card');
  const size=await page.locator('.nz-student-card .v-data-table__mobile-row').nth(1).evaluate(e=>({height:e.getBoundingClientRect().height,header:e.querySelector('.v-data-table__mobile-row__header').getBoundingClientRect().width,total:e.getBoundingClientRect().width}));
  if(size.height>180||size.header<size.total*.35)throw new Error('Student field cramped: '+JSON.stringify(size));
  const start=await page.locator('.v-tab--active').boundingBox(), wrap=await page.locator('.v-slide-group__wrapper').boundingBox();
