@@ -40,6 +40,7 @@ extension UIColor {
     @Published var opacity = UserDefaults.standard.object(forKey:"nz.opacity") as? Double ?? 0.35 { didSet { UserDefaults.standard.set(opacity,forKey:"nz.opacity") } }
     @Published var desktop = UserDefaults.standard.bool(forKey:"nz.desktop") { didSet { UserDefaults.standard.set(desktop,forKey:"nz.desktop") } }
     @Published var keyboard = UserDefaults.standard.object(forKey:"nz.keyboard") as? Bool ?? true { didSet { UserDefaults.standard.set(keyboard,forKey:"nz.keyboard") } }
+    @Published var glassMenus = UserDefaults.standard.bool(forKey:"nz.glassMenus.experimental") { didSet { UserDefaults.standard.set(glassMenus,forKey:"nz.glassMenus.experimental") } }
     @Published var profiles: [Profile] = (try? JSONDecoder().decode([Profile].self,from:UserDefaults.standard.data(forKey:"nz.profiles") ?? Data())) ?? [] { didSet { UserDefaults.standard.set(try? JSONEncoder().encode(profiles),forKey:"nz.profiles") } }
     var palette: Palette {
         let resolved = followsSystem ? (systemIsDark ? "night" : "original") : theme
@@ -59,7 +60,7 @@ extension UIColor {
         if theme != savedTheme { defaults.set(theme, forKey: "nz.theme") }
     }
 
-    func reset() { theme="original"; followsSystem=false; normalScale=1; desktopScale=1; opacity=0.35; desktop=false; keyboard=true }
+    func reset() { theme="original"; followsSystem=false; normalScale=1; desktopScale=1; opacity=0.35; desktop=false; keyboard=true; glassMenus=false }
 }
 
 enum PendingChanges {
@@ -68,6 +69,7 @@ enum PendingChanges {
 
 @MainActor final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
     let web: WKWebView
+    let glassTouchRelay: GlassTouchRelay
     @Published var error: String? = nil
     @Published var back = false
     @Published var busy = false
@@ -91,6 +93,9 @@ enum PendingChanges {
         profileID = profile.id
         desktopMode = desktop
         let c = WKWebViewConfiguration()
+        let relay = GlassTouchRelay()
+        relay.install(on: c.userContentController)
+        glassTouchRelay = relay
         c.defaultWebpagePreferences.preferredContentMode = desktop ? .desktop : .mobile
         c.websiteDataStore = WKWebsiteDataStore(forIdentifier:profile.id)
         c.ignoresViewportScaleLimits = false
@@ -122,6 +127,9 @@ enum PendingChanges {
             c.userContentController.addUserScript(WKUserScript(source:js+initializeProfile,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
         }
         if let extra=Bundle.main.url(forResource:"nazem-v39",withExtension:"js"),let code=try? String(contentsOf:extra,encoding:.utf8) {
+            c.userContentController.addUserScript(WKUserScript(source:code,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
+        }
+        if let bridge=Bundle.main.url(forResource:"native-glass-bridge",withExtension:"js"),let code=try? String(contentsOf:bridge,encoding:.utf8) {
             c.userContentController.addUserScript(WKUserScript(source:code,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
         }
         web=WKWebView(frame:.zero,configuration:c)
@@ -159,6 +167,7 @@ enum PendingChanges {
     func setActive(_ flag: Bool) {
         guard active != flag else { return }
         active = flag
+        glassTouchRelay.setScreenActive(flag)
         identityTimer?.invalidate()
         identityTimer = nil
         inspection = nil
@@ -320,6 +329,7 @@ enum PendingChanges {
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        glassTouchRelay.cancelInteraction()
         currentNavigation = navigation
         navigationGeneration += 1
         inspection = nil
@@ -335,6 +345,7 @@ enum PendingChanges {
         refreshBackAvailability()
         error = nil
         applyPageSettings()
+        glassTouchRelay.refreshBridge()
         inspect()
         let position = restore
         restore = nil
@@ -361,6 +372,7 @@ enum PendingChanges {
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        glassTouchRelay.cancelInteraction()
         navigationGeneration += 1
         inspection = nil
         currentNavigation = nil
@@ -724,7 +736,9 @@ struct BrowserScreen:View {
             .disabled(transitioning)
             if browser.busy {ProgressView().progressViewStyle(.linear)}
             if let error=browser.error {Text(error).font(.caption).padding(8);Button("إعادة المحاولة",action:reload).disabled(transitioning)}
-            WebSurface(web: browser.web)
+            NativeGlassSurface(web: browser.web, touchRelay: browser.glassTouchRelay,
+                               active: p.glassMenus && !transitioning,
+                               glassOpacity: p.opacity, glassTint: UIColor(rgb:p.palette.hex))
                 .id(browser.profileID)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .allowsHitTesting(!transitioning)
@@ -911,6 +925,8 @@ struct SettingsScreen:View {
                         }
 
                         settingsCard(title:"الإدخال",subtitle:"خيارات القوائم والبحث.",icon:"hand.tap") {
+                            Toggle("قوائم زجاجية تجريبية",isOn:$p.glassMenus).tint(p.palette.color)
+                            Text("تطبق على قوائم الاختيار المدعومة. عند وجود مشكلة أوقفها للعودة إلى قوائم الموقع.").font(.caption).foregroundStyle(.secondary)
                             Toggle("فتح القوائم دون لوحة مفاتيح",isOn:$p.keyboard).tint(p.palette.color)
                             Text("يمكنك استخدام زر البحث داخل القائمة عند الحاجة.").font(.caption).foregroundStyle(.secondary)
                         }

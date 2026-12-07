@@ -1,4 +1,4 @@
-name: Build Nazem 3.13 — responsive attendance and navigation
+name: Build Nazem 3.14 — experimental glass pickers
 
 on:
   workflow_dispatch:
@@ -11,6 +11,7 @@ on:
       - codex/nazem-3.11-interaction-fix
       - codex/nazem-3.12-navigation-cards
       - codex/nazem-3.13-compact-circles
+      - codex/nazem-3.14-glass-selects
 
 permissions:
   contents: read
@@ -29,8 +30,9 @@ jobs:
       - name: Validate source
         run: |
           node --check nazem-ui.js
+          node --check native-glass-bridge.js
           bash -n build.sh
-          for test in test-ui.js test-integrity.js test-contrast.js test-v39.js; do
+          for test in test-ui.js test-integrity.js test-contrast.js test-v39.js test-native.js; do
             node "$test"
           done
           python3 -m unittest discover -s tests -p 'test_ipa.py'
@@ -41,7 +43,7 @@ jobs:
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: ناظم 43
-          path: ناظم 43.ipa
+          name: ناظم 44
+          path: ناظم 44.ipa
           if-no-files-found: error
 

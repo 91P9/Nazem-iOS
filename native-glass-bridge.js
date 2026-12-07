@@ -16,6 +16,12 @@
   let serial = 0;
   let candidate = null;
   let active = null;
+  // No event is claimed until the on-device host explicitly enables this
+  // experimental feature. Missing native code therefore leaves the page usable.
+  let enabled = false;
+  const bridgeStyle = document.createElement('style');
+  bridgeStyle.textContent = '[data-nz-glass-holding]{opacity:0!important;pointer-events:none!important}';
+  (document.head || document.documentElement).appendChild(bridgeStyle);
 
   const label = el => String(el.getAttribute('aria-label') || el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
   function displayed(el) {
@@ -70,37 +76,20 @@
   }
   function describe(hit) {
     if (!hit?.closest || hit.closest(excluded)) return null;
-    const controlled = hit.closest('button[aria-controls],[role="button"][aria-controls],[aria-controls][aria-expanded]');
-    const drawerToggle = hit.closest('.v-app-bar__nav-icon,.v-toolbar__nav-icon,[data-nz-drawer-toggle],[aria-label="القائمة"],[aria-label="فتح القائمة"],[title="القائمة"],button[aria-label*="menu" i],button[title*="menu" i]');
-    const controlledDrawers = controlled ? referencedPopups([controlled]).filter(menu => menu.matches('.v-navigation-drawer')) : [];
-    const pageDrawers = drawerToggle ? [...document.querySelectorAll('.v-navigation-drawer')] : [];
-    const expectedPopup = controlledDrawers.length === 1 ? controlledDrawers[0] :
-      (pageDrawers.length === 1 ? pageDrawers[0] : null);
-    const opener = hit.closest(openerSelector) ||
-      (controlled && referencedPopups([controlled]).length === 1 ? controlled : null) ||
-      (expectedPopup ? drawerToggle : null);
-    const input = hit.closest('input');
-    if (input && !input.matches('input[type="radio"],input[type="checkbox"]') &&
-        !(opener && (input.readOnly || input.getAttribute('readonly') !== null))) return null;
-    const select = hit.closest('select');
-    if (select) return select.multiple || select.size > 1 ? null : {target:select, select, axis:'vertical'};
-    const popup = hit.closest(menuSelector);
-    const plainAction = popup?.matches('[role="menu"]') && hit.closest('button,a[href]');
-    const item = groupFor(hit, '.v-tabs,.v-slide-group,[role="tablist"]', tabs, 'horizontal') ||
-      groupFor(hit, '.v-radio-group,.v-input--radio-group,.epf-att-group,.epf-student,[role="radiogroup"]', radios, 'vertical') ||
-      (hit.closest('.v-btn-toggle') && groupFor(hit, '.v-btn-toggle', '.v-btn,button,[role="button"]', 'horizontal')) ||
-      (hit.closest('.v-chip-group') && groupFor(hit, '.v-chip-group', '.v-chip', 'horizontal')) ||
-      groupFor(hit, menuSelector + ',.v-list,.v-navigation-drawer', listItems, 'vertical') ||
-      (plainAction ? {target:plainAction, container:popup, selector:'button,a[href]', axis:'vertical'} : null);
-    if (item?.selector === listItems) item.container = popupRoot(popup) || hit.closest('.v-navigation-drawer') || item.container;
-    // A select can be rendered inside a list row. Pressing the select owns
-    // that interaction; pressing an option in an open popup still owns the option.
-    if (opener && !popup) {
-      const hitButton = hit.closest('button,[role="button"]');
-      return {target:opener, opener, expectedPopup, axis:'vertical',
-        hitButton:hitButton && opener.contains(hitButton) ? hitButton : null};
-    }
-    return item;
+    // Native HTML selects already use the system picker. Limit this first
+    // integration to Vuetify single-choice dropdowns; never claim navigation,
+    // attendance radios, tabs, searchable text, action menus, or multi-selects.
+    if (hit.closest('select,.brand-search-field')) return null;
+    const safeOpener = hit.closest('.v-select,.v-autocomplete,.v-combobox');
+    if (!safeOpener || safeOpener.matches('.v-select--is-multi,[multiple],[aria-multiselectable="true"]') ||
+        safeOpener.querySelector('[aria-multiselectable="true"]')) return null;
+    // Preserve clear buttons, dropdown icons and links as original site actions.
+    if (hit.closest('button,a[href],[role="button"]')) return null;
+    const field = hit.closest('input');
+    if (field && !field.readOnly && field.getAttribute('readonly') === null &&
+        field.getAttribute('inputmode') !== 'none') return null;
+    return {target:safeOpener, opener:safeOpener, expectedPopup:null, axis:'vertical',
+      hitButton:null};
   }
   function notify(message) {
     window.webkit?.messageHandlers?.nazemGlassTouch?.postMessage(message);
@@ -116,6 +105,7 @@
     return target?.nodeType === 1 || typeof target?.closest === 'function' ? target : target?.parentElement || null;
   }
   function captureTouch(event, source) {
+    if (!enabled) return;
     let point = event;
     if (source === 'touch') {
       if (!event.changedTouches || event.changedTouches.length !== 1) return;
@@ -187,6 +177,7 @@
   // becoming the first visible menu. The native picker still commits the site's
   // own option, so Vue and the original page state remain authoritative.
   document.addEventListener('click', event => {
+    if (!enabled) return;
     const pending = candidate;
     if (!event.isTrusted || active || !pending || pending.href !== location.href ||
         !pending.target.isConnected || disabled(pending.target) ||
@@ -200,6 +191,7 @@
     notify({kind:'activate',token:pending.token});
   }, true);
   document.addEventListener('selectstart', event => {
+    if (!enabled) return;
     if (event.target.closest?.('[data-nz-glass-eligible]') &&
         !event.target.closest(excluded) &&
         !event.target.closest('input:not([readonly]):not([type="radio"]):not([type="checkbox"])')) event.preventDefault();
@@ -404,5 +396,11 @@
   window.addEventListener('popstate', interrupt);
   window.addEventListener('hashchange', interrupt);
   document.addEventListener('visibilitychange', () => { if (document.hidden) interrupt(); });
-  window.__nazemNative = {begin, scan, present, choose, dismiss, fallback, version:'3.2'};
+  function setEnabled(value) {
+    const next = value === true;
+    if (enabled && !next) interrupt();
+    enabled = next;
+    return enabled;
+  }
+  window.__nazemNative = {begin, scan, present, choose, dismiss, fallback, setEnabled, version:'3.14'};
 })();

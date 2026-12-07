@@ -5,6 +5,7 @@ import WebKit
 
 @MainActor final class GlassTouchRelay: NSObject, WKScriptMessageHandler {
     private weak var host: NativeGlassHostView?
+    private var screenActive = false
 
     func install(on controller: WKUserContentController) {
         controller.add(self, name: "nazemGlassTouch")
@@ -13,6 +14,7 @@ import WebKit
     fileprivate func connect(_ view: NativeGlassHostView) {
         if host !== view { host?.detach() }
         host = view
+        view.setScreenActive(screenActive)
     }
 
     fileprivate func disconnect(_ view: NativeGlassHostView) {
@@ -22,6 +24,13 @@ import WebKit
     func cancelInteraction() {
         host?.cancelInteraction()
     }
+
+    func setScreenActive(_ value: Bool) {
+        screenActive = value
+        host?.setScreenActive(value)
+    }
+
+    func refreshBridge() { host?.syncBridge() }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         let frame = message.frameInfo
@@ -143,6 +152,7 @@ struct NativeGlassSurface: UIViewRepresentable {
     private var tap: UITapGestureRecognizer?
     private var webConstraints: [NSLayoutConstraint] = []
     private var active = true
+    private var screenActive = false
     private var glassOpacity = 0.35
     private var glassTint = UIColor.systemBlue
     private var candidate: Candidate?
@@ -212,6 +222,8 @@ struct NativeGlassSurface: UIViewRepresentable {
 
     func detach() {
         cancelInteraction()
+        active = false
+        syncBridge()
         NotificationCenter.default.removeObserver(self)
         if let press { removeGestureRecognizer(press) }
         press = nil
@@ -228,6 +240,19 @@ struct NativeGlassSurface: UIViewRepresentable {
     func setActive(_ enabled: Bool) {
         active = enabled
         if !enabled { cancelInteraction() }
+        syncBridge()
+    }
+
+    func setScreenActive(_ enabled: Bool) {
+        screenActive = enabled
+        if !enabled { cancelInteraction() }
+        syncBridge()
+    }
+
+    func syncBridge() {
+        guard let web = webView, isTrustedPage else { return }
+        let enabled = active && screenActive && window != nil && !UIAccessibility.isVoiceOverRunning
+        web.evaluateJavaScript("window.__nazemNative?.setEnabled(\(enabled ? "true" : "false"))", completionHandler: nil)
     }
 
     func setGlassStyle(opacity: Double, tint: UIColor) {
@@ -238,6 +263,7 @@ struct NativeGlassSurface: UIViewRepresentable {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if window == nil { cancelInteraction() }
+        syncBridge()
     }
 
     override func layoutSubviews() {
@@ -247,10 +273,11 @@ struct NativeGlassSurface: UIViewRepresentable {
 
     @objc private func environmentChanged(_ notification: Notification) {
         cancelInteraction()
+        syncBridge()
     }
 
     func receiveCandidate(token: String, position: CGPoint) {
-        guard active, !UIAccessibility.isVoiceOverRunning, window != nil, self.token == nil else { return }
+        guard active, screenActive, !UIAccessibility.isVoiceOverRunning, window != nil, self.token == nil else { return }
         candidate = Candidate(token: token, position: position, time: ProcessInfo.processInfo.systemUptime)
     }
 
@@ -259,7 +286,7 @@ struct NativeGlassSurface: UIViewRepresentable {
     }
 
     func activate(token: String) {
-        guard active, isTrustedPage, self.token == nil,
+        guard active, screenActive, isTrustedPage, self.token == nil,
               let candidate, candidate.token == token else { return }
         self.token = token
         pendingActivationTap = token
@@ -284,7 +311,7 @@ struct NativeGlassSurface: UIViewRepresentable {
 
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         if gestureRecognizer === tap {
-            guard active, !UIAccessibility.isVoiceOverRunning, isTrustedPage else { return false }
+            guard active, screenActive, !UIAccessibility.isVoiceOverRunning, isTrustedPage else { return false }
             if panel != nil { return true }
             guard token == nil, let candidate, let web = webView,
                   ProcessInfo.processInfo.systemUptime - candidate.time <= 0.8 else { return false }
@@ -298,7 +325,7 @@ struct NativeGlassSurface: UIViewRepresentable {
             let point = gestureRecognizer.location(in: self)
             return panel?.frame.contains(point) == true
         }
-        guard active, !UIAccessibility.isVoiceOverRunning, isTrustedPage, token == nil,
+        guard active, screenActive, !UIAccessibility.isVoiceOverRunning, isTrustedPage, token == nil,
               let candidate, let web = webView,
               ProcessInfo.processInfo.systemUptime - candidate.time <= 0.8 else { return false }
         let pan = web.scrollView.panGestureRecognizer.state

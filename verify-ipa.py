@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 APP = "Payload/Nazem.app/"
-RESOURCES = ("AppIcon.png", "nazem-ui.js", "nazem-v39.js")
+RESOURCES = ("AppIcon.png", "nazem-ui.js", "nazem-v39.js", "native-glass-bridge.js")
 REQUIRED_FILES = (*RESOURCES, "Nazem", "Info.plist", "Assets.car",
                   "AppIcon60x60@2x.png", "AppIcon60x60@3x.png")
 REQUIRED_METADATA = {
@@ -17,8 +17,8 @@ REQUIRED_METADATA = {
     "CFBundleName": "ناظم",
     "CFBundleDisplayName": "ناظم",
     "CFBundleIdentifier": "com.nazemviewer.qa32",
-    "CFBundleShortVersionString": "3.13",
-    "CFBundleVersion": "43",
+    "CFBundleShortVersionString": "3.14",
+    "CFBundleVersion": "44",
     "MinimumOSVersion": "17.0",
     "UIDeviceFamily": [1],
 }
