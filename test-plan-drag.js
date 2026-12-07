@@ -18,7 +18,7 @@ const document={documentElement:{dataset:{}},addEventListener(n,fn){(handlers[n]
 const ctx={document,Date,Math,setTimeout(f){timers.push(f);return timers.length},clearTimeout(){},requestAnimationFrame(f){frames.push(f);return frames.length},cancelAnimationFrame(){},schedulePlanLens(){changes++}};
 vm.runInNewContext(section,ctx);
 function ev(n,x,y, extra={}){let prevented=false,stopped=false;const t={identifier:1,clientX:x,clientY:y};const e={target:{closest(){return active}},touches:[t],changedTouches:[t],cancelable:true,preventDefault(){prevented=true},stopPropagation(){stopped=true},...extra};for(const h of handlers[n]||[])h(e);return {prevented,stopped};}
-ev('touchstart',50,50);timers.pop()();let move=ev('touchmove',145,50);assert.equal(move.prevented,true);assert.equal(style.v['--nz-lens-x'],'95px');ev('touchend',145,50);assert.equal(taps,1);assert.equal(bar.classList.contains('nz-plan-dragging'),false);
+ev('touchstart',50,50);timers.pop()();let move=ev('touchmove',145,50);assert.equal(move.prevented,true);frames.shift()();assert.equal(style.v['--nz-lens-x'],'95px');ev('touchend',145,50);assert.equal(taps,1);assert.equal(bar.classList.contains('nz-plan-dragging'),false);
 ev('touchstart',50,50);let vertical=ev('touchmove',51,75);assert.equal(vertical.prevented,false);ev('touchend',51,75);assert.equal(taps,1);
 ev('touchstart',50,50);ev('touchmove',90,50);ev('touchend',90,50);assert.equal(taps,1);
 ev('touchstart',50,50);timers.pop()();ev('touchmove',145,50);ev('touchcancel',145,50);assert.equal(taps,1);

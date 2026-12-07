@@ -404,7 +404,7 @@ html.nz-v2[data-nz-theme="night"] .v-application :is(.v-input__slot,.v-select__s
   let lensFrame=0;
   function endPlanDrag(commit){
     const d=planDrag;if(!d)return;
-    clearTimeout(d.timer);cancelAnimationFrame(d.frame);
+    clearTimeout(d.timer);clearTimeout(d.edgeTimer);cancelAnimationFrame(d.frame);
     planDrag=null;
     d.bar.classList.remove('nz-plan-dragging');
     if(d.dragging){
@@ -418,31 +418,45 @@ html.nz-v2[data-nz-theme="night"] .v-application :is(.v-input__slot,.v-select__s
     const contentRect=d.content.getBoundingClientRect();
     const view=d.bar.querySelector('.v-slide-group__wrapper')?.getBoundingClientRect()||d.bar.getBoundingClientRect();
     const x=Math.max(view.left+1,Math.min(view.right-1,d.x));
-    const options=[...d.content.querySelectorAll('.v-tab')].filter(t=>!t.matches('.v-tab--disabled,[disabled],[aria-disabled="true"]')&&t.getBoundingClientRect().width>0);
-    d.candidate=options.reduce((best,t)=>{const r=t.getBoundingClientRect(),b=best?.getBoundingClientRect();return !b||Math.abs(r.left+r.width/2-x)<Math.abs(b.left+b.width/2-x)?t:best;},null);
-    const width=d.candidate?.getBoundingClientRect().width||d.width;
-    const left=Math.max(0,Math.min(contentRect.width-width,x-contentRect.left-width/2));
-    d.content.style.setProperty('--nz-lens-x',`${left}px`);
-    d.content.style.setProperty('--nz-lens-width',`${width}px`);
-    d.content.style.setProperty('--nz-lens-visible','1');
-    // Use the site's own arrows for overflow, never recreate the tab strip.
-    if(Date.now()-d.lastEdge>450){
-      let button=null;
-      if(x<view.left+25||x>view.right-25){
-        const arrows=[...d.bar.querySelectorAll('.v-slide-group__prev,.v-slide-group__next')].filter(a=>a.getBoundingClientRect().width>0);
-        button=arrows.reduce((best,a)=>{const r=a.getBoundingClientRect(),b=best?.getBoundingClientRect();return !b||Math.abs(r.left+r.width/2-x)<Math.abs(b.left+b.width/2-x)?a:best;},null);
-      }
-      if(button&&!button.classList.contains('v-slide-group__prev--disabled')&&!button.classList.contains('v-slide-group__next--disabled')){button.click();d.lastEdge=Date.now();}
+    let bestDistance=Infinity;
+    d.candidate=null;
+    for(const tab of d.content.querySelectorAll('.v-tab')){
+      if(tab.matches('.v-tab--disabled,[disabled],[aria-disabled="true"]'))continue;
+      const r=tab.getBoundingClientRect();
+      if(r.width<=0)continue;
+      const distance=Math.abs(r.left+r.width/2-x);
+      if(distance<bestDistance){bestDistance=distance;d.candidate=tab;}
     }
-    d.frame=requestAnimationFrame(()=>positionDragLens(d));
+    // Keep the lens width stable beneath the finger; resize after selection.
+    const left=Math.max(0,Math.min(contentRect.width-d.width,x-contentRect.left-d.width/2));
+    d.content.style.setProperty('--nz-lens-x',`${left}px`);
+    d.content.style.setProperty('--nz-lens-width',`${d.width}px`);
+    d.content.style.setProperty('--nz-lens-visible','1');
+    const atEdge=x<view.left+16||x>view.right-16;
+    if(!atEdge){clearTimeout(d.edgeTimer);d.edgeTimer=0;}
+    else if(!d.edgeTimer){
+      d.edgeTimer=setTimeout(()=>{
+        d.edgeTimer=0;if(planDrag!==d||!d.dragging)return;
+        const arrows=[...d.bar.querySelectorAll('.v-slide-group__prev,.v-slide-group__next')].filter(a=>a.getBoundingClientRect().width>0);
+        const button=arrows.reduce((best,a)=>{const r=a.getBoundingClientRect(),b=best?.getBoundingClientRect();return !b||Math.abs(r.left+r.width/2-d.x)<Math.abs(b.left+b.width/2-d.x)?a:best;},null);
+        if(button&&!button.classList.contains('v-slide-group__prev--disabled')&&!button.classList.contains('v-slide-group__next--disabled')){
+          button.click();d.edgeTimer=setTimeout(()=>{d.edgeTimer=0;if(planDrag===d)positionDragLens(d);},400);
+        }
+      },600);
+    }
   }
+  function queueDragLens(d){
+    if(d.frame)return;
+    d.frame=requestAnimationFrame(()=>{d.frame=0;if(planDrag===d&&d.dragging)positionDragLens(d);});
+  }
+
   document.addEventListener('touchstart',event=>{
     if(planDrag||event.touches.length!==1||document.documentElement.dataset.nzDesktop==='true')return;
     const target=event.target.closest?.('.v-tabs.nz-liquid-planbar .v-tab');
     const bar=target?.closest('.v-tabs.nz-liquid-planbar');
     if(!bar||!target.matches('.v-tab--active,[aria-selected="true"]'))return;
     const content=bar.querySelector('.v-slide-group__content');if(!content)return;
-    const t=event.touches[0];const d={bar,content,id:t.identifier,startX:t.clientX,startY:t.clientY,x:t.clientX,width:target.getBoundingClientRect().width,ready:false,dragging:false,lastEdge:0,frame:0,candidate:null};
+    const t=event.touches[0];const d={bar,content,id:t.identifier,startX:t.clientX,startY:t.clientY,x:t.clientX,width:target.getBoundingClientRect().width,ready:false,dragging:false,edgeTimer:0,frame:0,candidate:null};
     planDrag=d;d.timer=setTimeout(()=>{if(planDrag===d)d.ready=true;},180);
   },{capture:true,passive:true});
   document.addEventListener('touchmove',event=>{
@@ -453,14 +467,14 @@ html.nz-v2[data-nz-theme="night"] .v-application :is(.v-input__slot,.v-select__s
       if(Math.abs(dy)>8&&Math.abs(dy)>=Math.abs(dx)){endPlanDrag(false);return;}
       if(Math.abs(dx)>8&&!d.ready){endPlanDrag(false);return;}
       if(!d.ready||Math.abs(dx)<=8)return;
-      d.dragging=true;d.bar.classList.add('nz-plan-dragging');d.x=t.clientX;positionDragLens(d);
+      d.dragging=true;d.bar.classList.add('nz-plan-dragging');
     }
-    d.x=t.clientX;
+    d.x=t.clientX;queueDragLens(d);
     if(event.cancelable)event.preventDefault();event.stopPropagation();
   },{capture:true,passive:false});
   document.addEventListener('touchend',event=>{
     const d=planDrag;if(!d||![...event.changedTouches].some(t=>t.identifier===d.id))return;
-    if(d.dragging){if(event.cancelable)event.preventDefault();event.stopPropagation();}
+    if(d.dragging){const t=[...event.changedTouches].find(t=>t.identifier===d.id);d.x=t.clientX;positionDragLens(d);if(event.cancelable)event.preventDefault();event.stopPropagation();}
     endPlanDrag(true);
   },{capture:true,passive:false});
   document.addEventListener('touchcancel',()=>endPlanDrag(false),{capture:true,passive:true});
