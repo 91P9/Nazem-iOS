@@ -1,4 +1,4 @@
-name: Build Nazem 3.20 — compact plan cards
+name: Build Nazem 3.21 — compact plan cards
 
 on:
   workflow_dispatch:
@@ -16,6 +16,7 @@ on:
       - codex/nazem-3.18-glass-menus
       - codex/nazem-3.19-drag-lens
       - codex/nazem-3.20-drag-performance
+      - codex/nazem-3.21-student-cards
 
 permissions:
   contents: read
@@ -47,7 +48,7 @@ jobs:
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: ناظم 50
-          path: ناظم 50.ipa
+          name: ناظم 51
+          path: ناظم 51.ipa
           if-no-files-found: error
 

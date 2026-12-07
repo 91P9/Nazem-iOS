@@ -11,7 +11,7 @@ let taps=0;
 const active={isConnected:true,classList:cl(),matches(s){return s.includes('v-tab--active')},getBoundingClientRect(){return rect(0,100)},click(){throw Error('wrong tab')}};
 const next={isConnected:true,classList:cl(),matches(){return false},getBoundingClientRect(){return rect(100,100)},click(){taps++}};
 const content={style,querySelectorAll(){return [active,next]},getBoundingClientRect(){return rect(0,200)}};
-const wrapper={getBoundingClientRect(){return rect(0,200)}};
+const wrapper={scrollLeft:0,scrollBy(dx){this.scrollLeft+=dx},getBoundingClientRect(){return rect(0,200)}};
 const bar={isConnected:true,classList:cl(),querySelector(s){return s.includes('content')?content:wrapper},querySelectorAll(){return []}};
 active.closest=()=>bar;next.closest=()=>bar;
 const document={documentElement:{dataset:{}},addEventListener(n,fn){(handlers[n]??=[]).push(fn)}};
@@ -22,4 +22,5 @@ ev('touchstart',50,50);timers.pop()();let move=ev('touchmove',145,50);assert.equ
 ev('touchstart',50,50);let vertical=ev('touchmove',51,75);assert.equal(vertical.prevented,false);ev('touchend',51,75);assert.equal(taps,1);
 ev('touchstart',50,50);ev('touchmove',90,50);ev('touchend',90,50);assert.equal(taps,1);
 ev('touchstart',50,50);timers.pop()();ev('touchmove',145,50);ev('touchcancel',145,50);assert.equal(taps,1);
-assert(changes>=3);console.log('PASS: long-press drag, one selection, vertical gesture and cancellation');
+frames=[];timers=[];ev('touchstart',50,50);timers.pop()();ev('touchmove',2,50);frames.shift()();frames.shift()();assert.equal(wrapper.scrollLeft,-3);ev('touchcancel',2,50);assert.equal(wrapper.scrollLeft,0);
+assert(changes>=3);console.log('PASS: drag, edge scrolling, single selection, vertical gesture and cancellation');
