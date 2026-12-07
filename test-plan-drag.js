@@ -1,0 +1,25 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync('nazem-v39.js','utf8');
+const section=src.slice(src.indexOf('  let planDrag=null'),src.indexOf('  function updatePlanLens()'));
+assert(section.includes("document.addEventListener('touchstart'"));
+let handlers={}, timers=[], frames=[], changes=0;
+const cl=()=>({s:new Set(),add(x){this.s.add(x)},remove(x){this.s.delete(x)},contains(x){return this.s.has(x)}});
+const rect=(left,width)=>({left,right:left+width,width});
+const style={v:{},setProperty(k,v){this.v[k]=v}};
+let taps=0;
+const active={isConnected:true,classList:cl(),matches(s){return s.includes('v-tab--active')},getBoundingClientRect(){return rect(0,100)},click(){throw Error('wrong tab')}};
+const next={isConnected:true,classList:cl(),matches(){return false},getBoundingClientRect(){return rect(100,100)},click(){taps++}};
+const content={style,querySelectorAll(){return [active,next]},getBoundingClientRect(){return rect(0,200)}};
+const wrapper={getBoundingClientRect(){return rect(0,200)}};
+const bar={isConnected:true,classList:cl(),querySelector(s){return s.includes('content')?content:wrapper},querySelectorAll(){return []}};
+active.closest=()=>bar;next.closest=()=>bar;
+const document={documentElement:{dataset:{}},addEventListener(n,fn){(handlers[n]??=[]).push(fn)}};
+const ctx={document,Date,Math,setTimeout(f){timers.push(f);return timers.length},clearTimeout(){},requestAnimationFrame(f){frames.push(f);return frames.length},cancelAnimationFrame(){},schedulePlanLens(){changes++}};
+vm.runInNewContext(section,ctx);
+function ev(n,x,y, extra={}){let prevented=false,stopped=false;const t={identifier:1,clientX:x,clientY:y};const e={target:{closest(){return active}},touches:[t],changedTouches:[t],cancelable:true,preventDefault(){prevented=true},stopPropagation(){stopped=true},...extra};for(const h of handlers[n]||[])h(e);return {prevented,stopped};}
+ev('touchstart',50,50);timers.pop()();let move=ev('touchmove',145,50);assert.equal(move.prevented,true);assert.equal(style.v['--nz-lens-x'],'95px');ev('touchend',145,50);assert.equal(taps,1);assert.equal(bar.classList.contains('nz-plan-dragging'),false);
+ev('touchstart',50,50);let vertical=ev('touchmove',51,75);assert.equal(vertical.prevented,false);ev('touchend',51,75);assert.equal(taps,1);
+ev('touchstart',50,50);ev('touchmove',90,50);ev('touchend',90,50);assert.equal(taps,1);
+ev('touchstart',50,50);timers.pop()();ev('touchmove',145,50);ev('touchcancel',145,50);assert.equal(taps,1);
+assert(changes>=3);console.log('PASS: long-press drag, one selection, vertical gesture and cancellation');

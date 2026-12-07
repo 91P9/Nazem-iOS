@@ -60,6 +60,7 @@ html.nz-v2:not([data-nz-desktop="true"]) .v-tabs.nz-liquid-planbar .v-tabs-slide
 html.nz-v2[data-nz-theme="night"] .v-tabs.nz-liquid-planbar .v-slide-group__content::before {
   background:linear-gradient(155deg,rgba(157,191,208,.38),rgba(91,130,148,.24));border-color:rgba(218,241,249,.38);
 }
+html.nz-v2 .v-tabs.nz-liquid-planbar.nz-plan-dragging .v-slide-group__content::before {transition:none!important;}
 @media(prefers-reduced-motion:reduce){html.nz-v2 .v-tabs.nz-liquid-planbar .v-slide-group__content::before {transition:none;}}
 /* Style the site's existing dropdown panels in place. There is no duplicate menu,
    interception of gestures, or copying of student/account content. */
@@ -397,11 +398,79 @@ html.nz-v2[data-nz-theme="night"] .v-application :is(.v-input__slot,.v-select__s
       table.classList.toggle('nz-circle-groups',found);
     }
   }
-  // Draw a single decorative lens behind the site's own tabs. No touch events
-  // are captured or cancelled: Vuetify owns clicking, scrolling and selection.
+  // Existing tabs remain the source of truth. Long-press drag is limited to
+  // this bar and is cancelled for vertical gestures and interrupted touches.
+  let planDrag=null, suppressPlanClickUntil=0;
   let lensFrame=0;
+  function endPlanDrag(commit){
+    const d=planDrag;if(!d)return;
+    clearTimeout(d.timer);cancelAnimationFrame(d.frame);
+    planDrag=null;
+    d.bar.classList.remove('nz-plan-dragging');
+    if(d.dragging){
+      suppressPlanClickUntil=Date.now()+500;
+      if(commit&&d.candidate&&d.candidate.isConnected&&!d.candidate.matches('.v-tab--disabled,[disabled],[aria-disabled="true"]'))d.candidate.click();
+    }
+    schedulePlanLens();
+  }
+  function positionDragLens(d){
+    if(!d.bar.isConnected){endPlanDrag(false);return;}
+    const contentRect=d.content.getBoundingClientRect();
+    const view=d.bar.querySelector('.v-slide-group__wrapper')?.getBoundingClientRect()||d.bar.getBoundingClientRect();
+    const x=Math.max(view.left+1,Math.min(view.right-1,d.x));
+    const options=[...d.content.querySelectorAll('.v-tab')].filter(t=>!t.matches('.v-tab--disabled,[disabled],[aria-disabled="true"]')&&t.getBoundingClientRect().width>0);
+    d.candidate=options.reduce((best,t)=>{const r=t.getBoundingClientRect(),b=best?.getBoundingClientRect();return !b||Math.abs(r.left+r.width/2-x)<Math.abs(b.left+b.width/2-x)?t:best;},null);
+    const width=d.candidate?.getBoundingClientRect().width||d.width;
+    const left=Math.max(0,Math.min(contentRect.width-width,x-contentRect.left-width/2));
+    d.content.style.setProperty('--nz-lens-x',`${left}px`);
+    d.content.style.setProperty('--nz-lens-width',`${width}px`);
+    d.content.style.setProperty('--nz-lens-visible','1');
+    // Use the site's own arrows for overflow, never recreate the tab strip.
+    if(Date.now()-d.lastEdge>450){
+      let button=null;
+      if(x<view.left+25||x>view.right-25){
+        const arrows=[...d.bar.querySelectorAll('.v-slide-group__prev,.v-slide-group__next')].filter(a=>a.getBoundingClientRect().width>0);
+        button=arrows.reduce((best,a)=>{const r=a.getBoundingClientRect(),b=best?.getBoundingClientRect();return !b||Math.abs(r.left+r.width/2-x)<Math.abs(b.left+b.width/2-x)?a:best;},null);
+      }
+      if(button&&!button.classList.contains('v-slide-group__prev--disabled')&&!button.classList.contains('v-slide-group__next--disabled')){button.click();d.lastEdge=Date.now();}
+    }
+    d.frame=requestAnimationFrame(()=>positionDragLens(d));
+  }
+  document.addEventListener('touchstart',event=>{
+    if(planDrag||event.touches.length!==1||document.documentElement.dataset.nzDesktop==='true')return;
+    const target=event.target.closest?.('.v-tabs.nz-liquid-planbar .v-tab');
+    const bar=target?.closest('.v-tabs.nz-liquid-planbar');
+    if(!bar||!target.matches('.v-tab--active,[aria-selected="true"]'))return;
+    const content=bar.querySelector('.v-slide-group__content');if(!content)return;
+    const t=event.touches[0];const d={bar,content,id:t.identifier,startX:t.clientX,startY:t.clientY,x:t.clientX,width:target.getBoundingClientRect().width,ready:false,dragging:false,lastEdge:0,frame:0,candidate:null};
+    planDrag=d;d.timer=setTimeout(()=>{if(planDrag===d)d.ready=true;},180);
+  },{capture:true,passive:true});
+  document.addEventListener('touchmove',event=>{
+    const d=planDrag;if(!d)return;
+    const t=[...event.touches].find(t=>t.identifier===d.id);if(!t){endPlanDrag(false);return;}
+    const dx=t.clientX-d.startX,dy=t.clientY-d.startY;
+    if(!d.dragging){
+      if(Math.abs(dy)>8&&Math.abs(dy)>=Math.abs(dx)){endPlanDrag(false);return;}
+      if(Math.abs(dx)>8&&!d.ready){endPlanDrag(false);return;}
+      if(!d.ready||Math.abs(dx)<=8)return;
+      d.dragging=true;d.bar.classList.add('nz-plan-dragging');d.x=t.clientX;positionDragLens(d);
+    }
+    d.x=t.clientX;
+    if(event.cancelable)event.preventDefault();event.stopPropagation();
+  },{capture:true,passive:false});
+  document.addEventListener('touchend',event=>{
+    const d=planDrag;if(!d||![...event.changedTouches].some(t=>t.identifier===d.id))return;
+    if(d.dragging){if(event.cancelable)event.preventDefault();event.stopPropagation();}
+    endPlanDrag(true);
+  },{capture:true,passive:false});
+  document.addEventListener('touchcancel',()=>endPlanDrag(false),{capture:true,passive:true});
+  document.addEventListener('click',event=>{
+    if(event.isTrusted&&Date.now()<suppressPlanClickUntil&&event.target.closest?.('.v-tabs.nz-liquid-planbar')){event.preventDefault();event.stopPropagation();}
+  },true);
+
   function updatePlanLens(){
     lensFrame=0;
+    if(planDrag?.dragging)return;
     if(!/^\/educational-plans(?:\/|$)/.test(location.pathname)){
       document.querySelectorAll('.v-tabs.nz-liquid-planbar').forEach(bar=>bar.classList.remove('nz-liquid-planbar'));
       return;
