@@ -1,9 +1,10 @@
-name: Build Nazem 3.22 — compact plan cards
+name: Build Nazem 3.23 — daily follow-up
 
 on:
   workflow_dispatch:
   push:
     branches:
+      - codex/nazem-3.23-daily
       - codex/nazem-3.2-device-redesign
       - codex/nazem-3.6-bulk-save
       - codex/nazem-3.8-layout
@@ -38,6 +39,7 @@ jobs:
           node --check nazem-ui.js
           node --check nazem-v39.js
           bash -n build.sh
+          swiftc Report.swift tests/DailyTests.swift -o /tmp/daily && /tmp/daily
           for test in test-ui.js test-integrity.js test-contrast.js test-v39.js test-plan-drag.js; do
             node "$test"
           done
@@ -55,7 +57,8 @@ jobs:
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: ناظم 52
-          path: ناظم 52.ipa
+          name: ناظم 53
+          path: ناظم 53.ipa
           if-no-files-found: error
+
 

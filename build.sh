@@ -3,7 +3,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 project_dir="$PWD"
-ipa_name="ناظم 52.ipa"
+ipa_name="ناظم 53.ipa"
 
 for source in Main.swift Info.plist LaunchScreen.storyboard AppIcon.png nazem-ui.js nazem-v39.js verify-ipa.py; do
     if [[ ! -s "$source" ]]; then
@@ -24,7 +24,7 @@ fi
 sdk=$(xcrun --sdk iphoneos --show-sdk-path)
 xcodebuild -version
 
-build_dir=$(mktemp -d "$project_dir/.nazem52-build.XXXXXX")
+build_dir=$(mktemp -d "$project_dir/.nazem53-build.XXXXXX")
 trap 'rm -rf "$build_dir"' EXIT
 bundle_dir="$build_dir/Payload/Nazem.app"
 catalog="$build_dir/IconAssets.xcassets"
@@ -64,7 +64,7 @@ target.write_bytes(plistlib.dumps(plist))
 PY
 
 xcrun --sdk iphoneos swiftc -swift-version 5 -parse-as-library -O -target arm64-apple-ios17.0 \
-    -sdk "$sdk" Main.swift -o "$bundle_dir/Nazem"
+    -sdk "$sdk" Main.swift Daily.swift Report.swift -o "$bundle_dir/Nazem"
 plutil -lint "$bundle_dir/Info.plist"
 if [[ ! -s "$bundle_dir/Nazem" || ! -x "$bundle_dir/Nazem" ]]; then
     echo "The compiler did not produce an executable Nazem binary." >&2
@@ -80,4 +80,5 @@ python3 verify-ipa.py "$build_dir/$ipa_name"
 mv -f "$build_dir/$ipa_name" "$project_dir/$ipa_name"
 echo "Validated unsigned QA archive: $ipa_name"
 shasum -a 256 "$ipa_name"
+
 

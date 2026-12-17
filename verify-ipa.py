@@ -17,8 +17,8 @@ REQUIRED_METADATA = {
     "CFBundleName": "ناظم",
     "CFBundleDisplayName": "ناظم",
     "CFBundleIdentifier": "com.nazemviewer.qa32",
-    "CFBundleShortVersionString": "3.22",
-    "CFBundleVersion": "52",
+    "CFBundleShortVersionString": "3.23",
+    "CFBundleVersion": "53",
     "MinimumOSVersion": "17.0",
     "UILaunchStoryboardName": "LaunchScreen",
     "UIDeviceFamily": [1],
@@ -106,4 +106,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 

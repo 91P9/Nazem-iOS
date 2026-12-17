@@ -1,6 +1,7 @@
 import SwiftUI
 import WebKit
 import UIKit
+import BackgroundTasks
 
 struct Profile: Codable, Identifiable, Equatable {
     var id = UUID()
@@ -183,6 +184,13 @@ enum PendingChanges {
                   let raw = result as? String, let data = raw.data(using: .utf8),
                   let v = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return }
             let logged=v["authenticated"] as? Bool ?? false
+            if v["logout"] as? Bool == true {
+                Daily.shared.forget(self.profileID)
+            } else if logged,let uid=v["uid"] as? String,!uid.isEmpty {
+                Daily.shared.select(self.profileID,uid:uid)
+            } else if !logged,self.web.url?.path=="/login" {
+                Task { await Daily.shared.restore(self.profileID,web:self.web) }
+            }
             if self.loginRequired == logged { self.loginRequired = !logged }
             let count=v["pending"] as? Int ?? 0
             if self.pending != count {self.pending=count}
@@ -422,13 +430,23 @@ struct Surface: ViewModifier {
     }
 }
 @main struct NazemApp:App {
+    @UIApplicationDelegateAdaptor(AlertDelegate.self) var delegate
+    @StateObject private var daily=Daily.shared
     @StateObject private var p=Preferences()
     var body: some Scene {
         WindowGroup {
             MainScreen()
+                .onAppear { daily.schedule() }
+                .sheet(isPresented:$daily.show) {
+                    NavigationStack { DailyScreen() }.environment(\.layoutDirection,.rightToLeft)
+                }
                 .environmentObject(p)
                 .tint(p.palette.color)
                 .preferredColorScheme(p.followsSystem ? nil : (p.palette.dark ? .dark : .light))
+        }
+        .backgroundTask(.appRefresh("com.nazemviewer.qa32.daily")) {
+            await Daily.shared.tick()
+            await Daily.shared.schedule()
         }
     }
 }
@@ -651,6 +669,7 @@ struct MainScreen:View {
         let next = browsers[account.id] ?? Browser(profile: account, desktop: p.desktop)
         if browser !== next { browser?.setActive(false) }
         browsers[account.id] = next
+        Daily.shared.select(account.id)
         profile = account
         browser = next
         next.apply(p)
@@ -670,6 +689,7 @@ struct MainScreen:View {
             reportTransitionError("افتح الحساب واحفظ تعديلاته أو ألغها قبل حذفه من الجهاز.")
             return
         }
+        Daily.shared.forget(a.id)
         browsers[a.id]?.setActive(false)
         if profile?.id==a.id {browser=nil;profile=nil;choose=true}
         browsers.removeValue(forKey:a.id);p.profiles.removeAll(where:{$0.id==a.id})
@@ -883,6 +903,11 @@ struct SettingsScreen:View {
                             Text("خصّص المظهر وطريقة العرض بما يناسبك.").font(.subheadline).foregroundStyle(.secondary)
                         }.frame(maxWidth:.infinity,alignment:.leading).padding(.top,8)
 
+                        settingsCard(title:"التنفيذ اليومي",subtitle:"تقرير الحلقات واستعادة الدخول",icon:"bell.badge") {
+                            NavigationLink { DailyScreen() } label: {
+                                Label("التقرير وموعد التذكير",systemImage:"calendar.badge.clock")
+                            }
+                        }
                         settingsCard(title:"المظهر",subtitle:"اختر لوحة هادئة أو اتبع إعداد الجهاز.",icon:"circle.lefthalf.filled") {
                             Toggle("اتباع مظهر النظام",isOn:$p.followsSystem).tint(p.palette.color)
                             ForEach(Palette.all) { palette in
@@ -944,4 +969,5 @@ struct SettingsScreen:View {
         }.padding(16).frame(maxWidth:.infinity,alignment:.leading).modifier(Surface(opacity:p.opacity,color:p.palette.color))
     }
 }
+
 

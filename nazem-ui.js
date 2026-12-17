@@ -1605,13 +1605,22 @@ html.nz-v2 .nz-has-search {position:relative;}
     window.addEventListener('wheel',stop,{once:true,passive:true});
   }
 
+  let explicitLogout=false, watchedStore;
   function accountInfo(){
+    const store=document.querySelector('#app')?.__vue__?.$store;
+    if(store && store!==watchedStore && typeof store.subscribeAction==='function'){
+      watchedStore=store;
+      store.subscribeAction(action=>{
+        if(action.type==='auth/logout')explicitLogout=true;
+        if(action.type==='auth/login')explicitLogout=false;
+      });
+    }
     const user=account();
     const text=value=>typeof value==='string'&&value.trim().length>1&&value.length<150?value.trim():'';
     const name=text(user?.full_name)||text(user?.fullName)||text(user?.name)||
       text(user?.employee?.full_name)||text(user?.employee?.name)||text(user?.user?.name);
     const group=text(user?.halaqa?.name)||text(user?.halaqa_name)||text(user?.circle?.name)||text(user?.classroom?.name);
-    return {authenticated:!!user,name,group,pending:totalPending()+(busy?1:0)};
+    return {authenticated:!!user,logout:explicitLogout,uid:identifier(user?.id??user?.user_id??user?.employee_id??user?.user?.id),name,group,pending:totalPending()+(busy?1:0)};
   }
 
   function loginHints(){
@@ -1627,4 +1636,5 @@ html.nz-v2 .nz-has-search {position:relative;}
   apply(prefs);
   loginHints();
 })();
+
 
