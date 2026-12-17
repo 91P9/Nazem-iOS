@@ -2,7 +2,7 @@ import Foundation
 @main struct DailyTests {
     static func main() throws {
         let day="2026-12-18"
-        let roster=["أ","ب","ج"].map{Circle(company:"مجمع",name:$0,students:[])}
+        let roster=["أ","ب","ج"].map{ReportCircle(company:"مجمع",name:$0,students:[])}
         func row(_ id:Int,_ group:String)->DailyReport.Row {
             ["company_name":"مجمع","class_name":group,"full_name":"طالب \(id)","date":day,"student_id":id]
         }

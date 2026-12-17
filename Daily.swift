@@ -97,13 +97,13 @@ private final class NoRedirect:NSObject,URLSessionTaskDelegate {
         guard obj["status"] as? Bool == true,let list=obj["data"] as? [Row],(obj["last_page"] as? Int ?? 1)==1,(obj["total"] as? Int ?? list.count)==list.count else{throw CheckError.invalid}
         return list
     }
-    func roster() async throws -> [Circle] {
-        var circles=[Circle]()
+    func roster() async throws -> [ReportCircle] {
+        var circles=[ReportCircle]()
         for company in try await rows("companies/select") {
             let title=try DailyReport.text(company["name"])
             guard let raw=company["id"],let id=Int(String(describing:raw)),id>0 else{throw CheckError.invalid}
             for item in try await rows("companies/\(id)/classes/select") {
-                circles.append(Circle(company:title,name:try DailyReport.text(item["name"]),students:[]))
+                circles.append(ReportCircle(company:title,name:try DailyReport.text(item["name"]),students:[]))
             }
         }
         guard !circles.isEmpty else{throw CheckError.invalid}

@@ -1,7 +1,7 @@
 import Foundation
 
 enum CheckError: Error { case session, invalid, unavailable }
-struct Circle: Identifiable {
+struct ReportCircle: Identifiable {
     let company, name: String
     var students: [String]
     var id: String { "\(company.utf8.count):\(company)\(name)" }
@@ -16,7 +16,7 @@ struct Circle: Identifiable {
 struct DailyReport {
     let date: String
     let checked: Date
-    let circles: [Circle]
+    let circles: [ReportCircle]
     let completeList: Bool
     var count: Int { circles.reduce(0){ $0+$1.students.count } }
     var body: String { circles.map(\.line).joined(separator:"\n") }
@@ -31,15 +31,15 @@ struct DailyReport {
         guard let name=value as? String, !name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { throw CheckError.invalid }
         return name.split(whereSeparator: { $0.isWhitespace }).joined(separator:" ")
     }
-    init(day:String,rows:[Row],roster:[Circle]?) throws {
-        var all=[String:Circle](), seen=Set<String>()
+    init(day:String,rows:[Row],roster:[ReportCircle]?) throws {
+        var all=[String:ReportCircle](), seen=Set<String>()
         for c in roster ?? [] {
             guard all[c.id] == nil else {throw CheckError.invalid}
             all[c.id]=c
         }
         for row in rows {
             if let d=row["date"] as? String, !d.isEmpty, String(d.prefix(10)) != day {throw CheckError.invalid}
-            let c=Circle(company:try Self.text(row["company_name"]),name:try Self.text(row["class_name"]),students:[])
+            let c=ReportCircle(company:try Self.text(row["company_name"]),name:try Self.text(row["class_name"]),students:[])
             if let id=row["student_id"], !(id is NSNull), !seen.insert(c.id+"|"+String(describing:id)).inserted {throw CheckError.invalid}
             if roster != nil && all[c.id] == nil {throw CheckError.invalid}
             all[c.id,default:c].students.append(try Self.text(row["full_name"]))
