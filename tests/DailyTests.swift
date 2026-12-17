@@ -10,6 +10,7 @@ import Foundation
         let report=try DailyReport(day:day,rows:entries,roster:roster)
         precondition(report.count==3 && report.circles.map(\.name)==["ب","أ","ج"])
         precondition(!report.circles[0].message.contains("طالب 1"))
+        precondition(report.expanded.contains("طالب 1") && !report.body.contains("طالب 1"))
         let empty=try DailyReport(day:day,rows:[],roster:roster)
         precondition(empty.count==0 && empty.circles.count==3)
         let teacher=try DailyReport(day:day,rows:[entries[0]],roster:nil)

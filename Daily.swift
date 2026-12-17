@@ -113,6 +113,12 @@ private final class NoRedirect:NSObject,URLSessionTaskDelegate {
 
 @MainActor final class Daily:ObservableObject {
     static let shared=Daily()
+    @Published var includeNames=defaults.bool(forKey:"daily.names") {
+        didSet {
+            defaults.set(includeNames,forKey:"daily.names")
+            if !includeNames {alerts.removeAllDeliveredNotifications()}
+        }
+    }
     @Published var show=false
     @Published var report:DailyReport?
     @Published var note=""
@@ -190,7 +196,7 @@ private final class NoRedirect:NSObject,URLSessionTaskDelegate {
             elapsed>=0 && elapsed<10800 && defaults.string(forKey:"daily.sent."+key) != dayKey()
     }
     func tick() async {
-        if report?.date != dayKey(),report != nil {report=nil;note=""}
+        if let old=report,old.date != dayKey() {report=nil;note="";alerts.removeAllDeliveredNotifications()}
         if dayKey(lastAttempt) != dayKey(){failures=0}
         guard due,!busy,failures<3,Date().timeIntervalSince(lastAttempt)>60 else{return}
         lastAttempt=Date()
@@ -283,6 +289,7 @@ private final class NoRedirect:NSObject,URLSessionTaskDelegate {
         defer{api.client.invalidateAndCancel()}
         do {
             try await session(api,token)
+            guard token==generation else{return}
             let roster=try? await api.roster()
             let list=try await api.rows("activity-remain-students?date="+day)
             try Task.checkCancellation()
@@ -291,7 +298,10 @@ private final class NoRedirect:NSObject,URLSessionTaskDelegate {
             report=result
             note=result.completeList ? "آخر فحص " + result.checked.formatted(date:.omitted,time:.shortened) : "قائمة الحلقات غير متاحة. يظهر المتبقي المؤكد فقط."
             if due {
-                if result.count>0 {try await notify("المتبقي من التنفيذ اليومي · \(result.count)",result.body)}
+                if result.count>0 {
+                    let detail=includeNames ? result.expanded : result.body
+                    try await notify("المتبقي من التنفيذ اليومي · \(result.count)",detail)
+                } else {alerts.removeAllDeliveredNotifications()}
                 guard token==generation else{return}
                 defaults.set(day,forKey:"daily.sent."+key)
             }
@@ -351,6 +361,8 @@ struct DailyScreen:View {
                             }))
                         }
                     }
+                    Toggle("تضمين أسماء الطلاب في الإشعار",isOn:$d.includeNames)
+                    Text("قد تظهر الأسماء على شاشة القفل حسب إعدادات المعاينة. افتح التقرير لعرض القوائم الطويلة.").font(.footnote).foregroundStyle(.secondary)
                     Button("تجربة الإشعار"){Task{await d.test()}}
                 }
                 Text("لآخر حساب مفتوح فقط. قد يؤخر الآيفون فحص الخلفية. عند اكتمال جميع الحلقات لا يُرسل تذكير.").font(.footnote).foregroundStyle(.secondary)

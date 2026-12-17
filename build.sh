@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 project_dir="$PWD"
 ipa_name="ناظم 53.ipa"
 
-for source in Main.swift Info.plist LaunchScreen.storyboard AppIcon.png nazem-ui.js nazem-v39.js verify-ipa.py; do
+for source in Main.swift Daily.swift Report.swift Info.plist LaunchScreen.storyboard AppIcon.png nazem-ui.js nazem-v39.js verify-ipa.py; do
     if [[ ! -s "$source" ]]; then
         echo "Missing or empty build input: $source" >&2
         exit 1

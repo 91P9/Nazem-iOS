@@ -20,6 +20,12 @@ struct DailyReport {
     let completeList: Bool
     var count: Int { circles.reduce(0){ $0+$1.students.count } }
     var body: String { circles.map(\.line).joined(separator:"\n") }
+    var expanded:String {
+        let details=circles.filter{!$0.students.isEmpty}.map { circle in
+            circle.title + " — " + circle.students.joined(separator:"، ")
+        }
+        return ([body]+details).joined(separator:"\n")
+    }
     typealias Row = [String:Any]
     static func text(_ value:Any?) throws -> String {
         guard let name=value as? String, !name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { throw CheckError.invalid }
