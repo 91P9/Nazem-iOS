@@ -48,6 +48,14 @@ import Foundation
         let tomorrow=ReminderSlot(day:"2026-12-19",minute:1200,start:midnight.addingTimeInterval(86400))
         precondition(tomorrow.due(tomorrow.target,done:both,allowed:true))
         precondition(tomorrow.recording(both).count==1)
+        var cal=Calendar(identifier:.gregorian)
+        cal.timeZone=TimeZone(identifier:"Asia/Riyadh")!
+        let week=Array(1...7)
+        let backups=first.backupDates(now:midnight,days:week,done:[],calendar:cal)
+        precondition(backups.count==14 && backups.first==first.target.addingTimeInterval(60))
+        precondition(first.backupDates(now:first.target,days:week,done:handled,calendar:cal).count==13)
+        precondition(second.backupDates(now:first.target,days:week,done:handled,calendar:cal).first==second.target.addingTimeInterval(60))
+        precondition(first.backupDates(now:midnight,days:[],done:[],calendar:cal).isEmpty)
         print("Daily checks passed")
     }
 }

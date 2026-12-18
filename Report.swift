@@ -139,3 +139,16 @@ struct ReminderSlot {
         done.filter{$0.hasPrefix(day+".") && $0 != stamp}+[stamp]
     }
 }
+
+extension ReminderSlot {
+    func backupDates(now:Date,days:[Int],done:[String],calendar:Calendar)->[Date] {
+        // Fixed-offset Riyadh time. Keep room for 48 trial details plus their summary.
+        (0..<14).compactMap { offset -> Date? in
+            let time=target.addingTimeInterval(Double(offset*86400))
+            guard days.contains(calendar.component(.weekday,from:time)),
+                  offset>0 || !done.contains(stamp) else{return nil}
+            let backup=time.addingTimeInterval(60)
+            return backup>now ? backup : nil
+        }
+    }
+}

@@ -1,0 +1,22 @@
+// !$*UTF8*$!
+{ archiveVersion = 1; classes = {}; objectVersion = 56; objects = {
+000000000000000000000014 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Main.swift; sourceTree = "<group>"; };
+00000000000000000000001E = { isa = PBXBuildFile; fileRef = 000000000000000000000014; };
+000000000000000000000015 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Daily.swift; sourceTree = "<group>"; };
+00000000000000000000001F = { isa = PBXBuildFile; fileRef = 000000000000000000000015; };
+000000000000000000000016 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Report.swift; sourceTree = "<group>"; };
+000000000000000000000020 = { isa = PBXBuildFile; fileRef = 000000000000000000000016; };
+000000000000000000000017 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NazemIntent.swift; sourceTree = "<group>"; };
+000000000000000000000021 = { isa = PBXBuildFile; fileRef = 000000000000000000000017; };
+000000000000000000000001 = { isa = PBXProject; buildConfigurationList = 000000000000000000000008; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; knownRegions = (en, ar, Base); mainGroup = 000000000000000000000002; productRefGroup = 000000000000000000000003; projectDirPath = ""; projectRoot = ""; targets = (000000000000000000000005); };
+000000000000000000000002 = { isa = PBXGroup; children = (000000000000000000000014, 000000000000000000000015, 000000000000000000000016, 000000000000000000000017, 000000000000000000000003); sourceTree = "<group>"; };
+000000000000000000000003 = { isa = PBXGroup; children = (000000000000000000000004); name = Products; sourceTree = "<group>"; };
+000000000000000000000004 = { isa = PBXFileReference; explicitFileType = wrapper.application; path = Nazem.app; sourceTree = BUILT_PRODUCTS_DIR; };
+000000000000000000000005 = { isa = PBXNativeTarget; buildConfigurationList = 000000000000000000000009; buildPhases = (000000000000000000000006, 000000000000000000000007); buildRules = (); dependencies = (); name = Nazem; productName = Nazem; productReference = 000000000000000000000004; productType = "com.apple.product-type.application"; };
+000000000000000000000006 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (00000000000000000000001E, 00000000000000000000001F, 000000000000000000000020, 000000000000000000000021); runOnlyForDeploymentPostprocessing = 0; };
+000000000000000000000007 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+000000000000000000000008 = { isa = XCConfigurationList; buildConfigurations = (00000000000000000000000A); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+000000000000000000000009 = { isa = XCConfigurationList; buildConfigurations = (00000000000000000000000B); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+00000000000000000000000A = { isa = XCBuildConfiguration; name = Release; buildSettings = { SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SWIFT_VERSION = 5.0; CLANG_ENABLE_MODULES = YES; }; };
+00000000000000000000000B = { isa = XCBuildConfiguration; name = Release; buildSettings = { PRODUCT_NAME = Nazem; PRODUCT_BUNDLE_IDENTIFIER = com.nazemviewer.qa32; INFOPLIST_FILE = Info.plist; TARGETED_DEVICE_FAMILY = 1; CODE_SIGNING_ALLOWED = NO; SWIFT_OPTIMIZATION_LEVEL = "-O"; }; };
+}; rootObject = 000000000000000000000001; }

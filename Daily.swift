@@ -142,6 +142,10 @@ private final class NoRedirect:NSObject,URLSessionTaskDelegate {
     @Published var busy=false
     @Published var active=defaults.string(forKey:"daily.active") ?? ""
     @Published var identity=defaults.string(forKey:"daily.identity") ?? ""
+    @Published var safety=defaults.object(forKey:"daily.safety") as? Bool ?? true {
+        didSet{defaults.set(safety,forKey:"daily.safety");planBackups()}
+    }
+    @Published private(set) var automationLog=""
     @Published var enabled=defaults.bool(forKey:"daily.enabled")
     @Published var minute=defaults.object(forKey:"daily.minute") as? Int ?? 1200
     @Published var days=defaults.object(forKey:"daily.days") as? [Int] ?? Array(1...7)
@@ -160,6 +164,7 @@ private final class NoRedirect:NSObject,URLSessionTaskDelegate {
     }
     init(){
         saved = !identity.isEmpty && Vault.read(active)?["uid"]==identity
+        automationLog=defaults.string(forKey:"daily.automation."+key) ?? ""
         // Preserve a completed appointment when upgrading from build 55.
         if !identity.isEmpty,defaults.string(forKey:"daily.sent."+key)==dayKey(),done.isEmpty {
             defaults.set(slot.recording([]),forKey:ledger)
@@ -215,6 +220,7 @@ private final class NoRedirect:NSObject,URLSessionTaskDelegate {
         active=id.uuidString;identity=uid.isEmpty ? (Vault.read(active)?["uid"] ?? "") : uid
         defaults.set(active,forKey:"daily.active");defaults.set(identity,forKey:"daily.identity")
         saved = !identity.isEmpty && Vault.read(active)?["uid"]==identity
+        automationLog=defaults.string(forKey:"daily.automation."+key) ?? ""
         report=nil;resetPreview();note="";lastRecovery = .distantPast;lastAttempt = .distantPast;failures=0
         alerts.removeAllDeliveredNotifications()
         schedule()
@@ -223,7 +229,7 @@ private final class NoRedirect:NSObject,URLSessionTaskDelegate {
         for k in defaults.dictionaryRepresentation().keys where k.hasPrefix("teacher."+id.uuidString+"."){defaults.removeObject(forKey:k)}
         Vault.remove(id.uuidString)
         guard active==id.uuidString else{return}
-        identity="";saved=false;report=nil;resetPreview();generation=UUID();busy=false;restoring=false
+        automationLog="";identity="";saved=false;report=nil;resetPreview();generation=UUID();busy=false;restoring=false
         defaults.removeObject(forKey:"daily.identity")
         alerts.removeAllDeliveredNotifications()
         schedule()
@@ -252,6 +258,7 @@ private final class NoRedirect:NSObject,URLSessionTaskDelegate {
         armTimer()
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier:taskName)
         warning=""
+        planBackups()
         guard let target=nextCheck else{return}
         let request=BGAppRefreshTaskRequest(identifier:taskName)
         request.earliestBeginDate=target
@@ -383,6 +390,7 @@ private final class NoRedirect:NSObject,URLSessionTaskDelegate {
                 }
                 guard token==generation,version==revision else{return}
                 defaults.set(appointment.recording(done),forKey:ledger)
+                cancelBackup(appointment)
             }
             if UIApplication.shared.applicationState == .active && !Task.isCancelled {
                 let roster=try? await api.roster()
@@ -398,7 +406,7 @@ private final class NoRedirect:NSObject,URLSessionTaskDelegate {
             if case CheckError.session=error {note="تحقق من تسجيل الدخول للحساب النشط."}
             if automatic && version==revision && due {
                 failures+=1
-                if failures==3 {try? await notify("تعذر التحقق من التنفيذ اليومي",note)}
+                if failures==3 && !safety {try? await notify("تعذر التحقق من التنفيذ اليومي",note)}
             }
         }
     }
@@ -804,6 +812,12 @@ private struct ReminderOptions:View {
                             }))
                         }
                     }
+                    Toggle("تنبيه احتياطي بعد دقيقة",isOn:$d.safety)
+                    Text("إذا لم يتأكد الفحص، يصلك طلب فتح التقرير بدون أسماء. يُجدول لأسبوعين ويتجدد مع تشغيل ناظم أو الفحص.").font(.footnote).foregroundStyle(.secondary)
+                    DisclosureGroup("الفحص والجوال مقفل"){
+                        Text("من تطبيق الاختصارات اختر الأتمتة ثم وقت محدد من اليوم. اختر نفس وقت ناظم، يوميًا، وتشغيل فورًا. أضف إجراء فحص متبقي ناظم واحفظه. حدّث وقت الأتمتة إذا غيّرت الموعد.").font(.subheadline)
+                        Text(d.automationLog.isEmpty ? "لم تُسجّل محاولة من الاختصارات بعد." : d.automationLog).font(.footnote)
+                    }
                     Toggle("معاينة أسماء الطلاب",isOn:$d.includeNames)
                     if d.includeNames {
                         Toggle("إشعار صامت لكل حلقة مع الملخص",isOn:$d.split)
@@ -829,5 +843,59 @@ private struct HistoricalRow:View {
                 Button(expanded ? "إخفاء البقية" : "عرض البقية (\(circle.students.count-3))"){expanded.toggle()}.buttonStyle(.borderless)
             }
         }
+    }
+}
+
+extension Daily {
+    private func backupID(_ date:Date)->String {
+        "nazem.safety."+String(Int(date.timeIntervalSince1970))
+    }
+    private func planBackups(){
+        let now=Date()
+        let dates=enabled && safety && !identity.isEmpty ?
+            slot.backupDates(now:now,days:days,done:done,calendar:calendar) : []
+        let ids=dates.map{backupID($0)}
+        let old=defaults.stringArray(forKey:"daily.safety.ids") ?? []
+        let removed=old.filter{!ids.contains($0)}
+        if !removed.isEmpty {alerts.removePendingNotificationRequests(withIdentifiers:removed)}
+        defaults.set(ids,forKey:"daily.safety.ids")
+        for date in dates {
+            var parts=calendar.dateComponents([.year,.month,.day,.hour,.minute,.second],from:date)
+            parts.timeZone=calendar.timeZone
+            parts.calendar=calendar
+            let content=UNMutableNotificationContent()
+            content.title="ناظم · تحقق من التنفيذ اليومي"
+            content.body="لم يتأكد فحص الموعد بعد. اضغط لقراءة التقرير الحالي."
+            content.sound = .default
+            let request=UNNotificationRequest(identifier:backupID(date),content:content,
+                trigger:UNCalendarNotificationTrigger(dateMatching:parts,repeats:false))
+            alerts.add(request,withCompletionHandler:{error in
+                if error != nil {Task { @MainActor in Daily.shared.warning="تعذرت جدولة التنبيه الاحتياطي. تحقق من الإذن بالإشعارات." }}
+            })
+        }
+    }
+    private func cancelBackup(_ appointment:ReminderSlot){
+        let ids=[backupID(appointment.target.addingTimeInterval(60))]
+        alerts.removePendingNotificationRequests(withIdentifiers:ids)
+        alerts.removeDeliveredNotifications(withIdentifiers:ids)
+    }
+    func runAutomation() async {
+        guard enabled,!identity.isEmpty else{return}
+        let stamp=slot.stamp,account=key
+        func record(_ state:String){
+            guard key==account else{return}
+            automationLog=Date().formatted(date:.abbreviated,time:.standard)+" · "+state
+            defaults.set(automationLog,forKey:"daily.automation."+account)
+        }
+        guard due else{record(done.contains(stamp) ? "سبق فحص هذا الموعد" : "خارج موعد التذكير");return}
+        record("بدأ الفحص")
+        for _ in 0..<3 {
+            guard !Task.isCancelled,account==key,stamp==slot.stamp,due else{break}
+            if !busy && !restoring {await check(automatic:true)}
+            if done.contains(stamp){break}
+            do {try await Task.sleep(nanoseconds:1_000_000_000)} catch{return}
+        }
+        if done.contains(stamp){record("تم فحص الموعد")}
+        else {record("لم يكتمل الفحص")}
     }
 }
