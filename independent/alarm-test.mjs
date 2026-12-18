@@ -29,6 +29,8 @@ const mf=new Miniflare(convertV4MiniflareOptions({cf:false,
 }))
 async function call(op,body={}){
  const r=await mf.dispatchFetch('https://example.org/api/'+op,{method:'POST',headers:{'content-type':'application/json',origin:'https://example.org',cookie:token},body:JSON.stringify(body)})
+ if(r.ok&&['connect','read'].includes(op))assert.match(r.headers.get('set-cookie'),/Max-Age=7776000; HttpOnly; Secure; SameSite=Strict/)
+ if(op==='state')assert.equal(r.headers.has('set-cookie'),false)
  if(r.headers.has('set-cookie'))token=r.headers.get('set-cookie').split(';')[0]
  const json=await r.json();assert.equal(r.status,200,JSON.stringify(json));return json
 }

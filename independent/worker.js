@@ -7,7 +7,8 @@ async function partition(secret,label){
  const k=await crypto.subtle.importKey('raw',enc.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign'])
  return Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',k,enc.encode(label))),x=>x.toString(16).padStart(2,'0')).join('')
 }
-const cookie=v=>'__Host-nazem='+v+'; Path=/; Max-Age='+(v?2592000:0)+'; HttpOnly; Secure; SameSite=Strict'
+const sessionSeconds=90*86400
+const cookie=v=>'__Host-nazem='+v+'; Path=/; Max-Age='+(v?sessionSeconds:0)+'; HttpOnly; Secure; SameSite=Strict'
 const errors=['invalid','format','partial','duplicate','date','identity','source','session','revoked','push','subscription','expired','locked','setup','limit']
 const safe=e=>errors.includes(e.message)?e.message:'network'
 export default {
@@ -89,8 +90,7 @@ export class Clock extends DurableObject{
     need(!s.uid||s.uid===b.verified.uid,'identity')
     s.uid=b.verified.uid;s.jar=b.verified.jar
     result=b.result
-    s.auth=Array.from(await digest(token));s.exp=Date.now()+2592000000
-    headers={'Set-Cookie':cookie(who+'.'+token)}
+    s.auth=Array.from(await digest(token))
     if(!s.vapid)s.vapid=await vapid(origin)
     s.last={at:Date.now(),status:'checked'}
    }else{
@@ -116,6 +116,11 @@ export class Clock extends DurableObject{
      result=await nazem(s)
      if(result.count)await push(s,{...summary(result,s.names),title:'تجربة · '+result.count},'test')
     }else need(op==='state')
+   }
+   // Renew only after the signed-in browser successfully reads its own live report.
+   if(result && (op==='connect'||op==='read'||op==='test')){
+    s.exp=Date.now()+sessionSeconds*1000
+    headers={'Set-Cookie':cookie(who+'.'+token)}
    }
    if(!s.at)s.at=next(s,Date.now())
    if(op!=='state')await this.save(s)
