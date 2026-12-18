@@ -18,6 +18,12 @@ import Foundation
         for bad in [[entries[0],entries[0]],[row(5,"د")],[(["date":"2026-12-17"] as DailyReport.Row).merging(entries[0]){old,_ in old}],[[:]]] as [[DailyReport.Row]] {
             precondition((try? DailyReport(day:day,rows:bad,roster:roster))==nil)
         }
+        let partial=try DailyReport.verified(day:day,rows:entries,roster:[roster[0]])
+        precondition(partial.count==3 && !partial.completeList)
+        let nested=try DailyReport.readRows(["status":1,"data":["data":entries,"total":"3"] as DailyReport.Row])
+        precondition(nested.count==3)
+        precondition((try? DailyReport.readRows(["status":false,"data":[]]))==nil)
+        precondition((try? DailyReport.readRows(["status":true,"data":entries,"last_page":"2"]))==nil)
         print("Daily checks passed")
     }
 }

@@ -75,8 +75,8 @@ private final class NoRedirect:NSObject,URLSessionTaskDelegate {
         }
         let (data,response)=try await client.data(for:r)
         guard let http=response as? HTTPURLResponse else{throw CheckError.invalid}
-        if [401,419,422].contains(http.statusCode){throw CheckError.session}
-        guard (200...299).contains(http.statusCode) else{throw CheckError.unavailable}
+        if [401,419].contains(http.statusCode) || (login != nil && http.statusCode==422){throw CheckError.session}
+        guard (200...299).contains(http.statusCode) else{throw CheckError.http(http.statusCode)}
         if path=="csrf-cookie" || path=="login"{return [:]}
         guard let obj=try JSONSerialization.jsonObject(with:data) as? Row else{throw CheckError.invalid}
         return obj
@@ -94,8 +94,7 @@ private final class NoRedirect:NSObject,URLSessionTaskDelegate {
     }
     func rows(_ path:String) async throws -> [Row] {
         let obj=try await send(path)
-        guard obj["status"] as? Bool == true,let list=obj["data"] as? [Row],(obj["last_page"] as? Int ?? 1)==1,(obj["total"] as? Int ?? list.count)==list.count else{throw CheckError.invalid}
-        return list
+        return try DailyReport.readRows(obj)
     }
     func roster() async throws -> [ReportCircle] {
         var circles=[ReportCircle]()
@@ -120,6 +119,18 @@ private final class NoRedirect:NSObject,URLSessionTaskDelegate {
         }
     }
     @Published var show=false
+    @Published var previewReport:DailyReport?
+    @Published var previewNote=""
+    @Published var verifiedAt:Date?
+    @Published var sessionNote=""
+    var masked:String {
+        guard let u=Vault.read(active)?["username"],u.count>5 else{return "••••••"}
+        return String(u.prefix(2))+"••••"+String(u.suffix(3))
+    }
+    func resetPreview(){
+        previewReport=nil;previewNote="";verifiedAt=nil;sessionNote=""
+        alerts.removePendingNotificationRequests(withIdentifiers:["daily.preview"])
+    }
     @Published var report:DailyReport?
     @Published var note=""
     @Published var busy=false
@@ -156,14 +167,14 @@ private final class NoRedirect:NSObject,URLSessionTaskDelegate {
         active=id.uuidString;identity=uid.isEmpty ? (Vault.read(active)?["uid"] ?? "") : uid
         defaults.set(active,forKey:"daily.active");defaults.set(identity,forKey:"daily.identity")
         saved = !identity.isEmpty && Vault.read(active)?["uid"]==identity
-        report=nil;note="";lastRecovery = .distantPast;lastAttempt = .distantPast;failures=0
+        report=nil;resetPreview();note="";lastRecovery = .distantPast;lastAttempt = .distantPast;failures=0
         alerts.removeAllDeliveredNotifications()
         schedule()
     }
     func forget(_ id:UUID) {
         Vault.remove(id.uuidString)
         guard active==id.uuidString else{return}
-        identity="";saved=false;report=nil;generation=UUID();busy=false;restoring=false
+        identity="";saved=false;report=nil;resetPreview();generation=UUID();busy=false;restoring=false
         defaults.removeObject(forKey:"daily.identity")
         alerts.removeAllDeliveredNotifications()
         schedule()
@@ -231,12 +242,12 @@ private final class NoRedirect:NSObject,URLSessionTaskDelegate {
             try await api.login(creds,expected:identity)
             guard token==generation else{return}
             guard Vault.save(active,creds.merging(["uid":identity]){_,v in v}) else{throw CheckError.invalid}
-            saved=true;note="تم التحقق وحفظ بيانات هذا الحساب على الجهاز."
+            saved=true;verifiedAt=Date();sessionNote="تم التحقق وحفظ بيانات هذا الحساب على الجهاز."
             defaults.removeObject(forKey:"daily.block."+key)
-        }catch{if token==generation{note="تعذر التحقق من بيانات الحساب أو حفظها. تأكد أنها للحساب المفتوح."}}
+        }catch{if token==generation{sessionNote="تعذر التحقق من بيانات الحساب أو حفظها. تأكد أنها للحساب المفتوح."}}
     }
     func clear(){
-        Vault.remove(active);saved=false;generation=UUID();busy=false;restoring=false;note="تم حذف بيانات الاستعادة."
+        Vault.remove(active);saved=false;resetPreview();generation=UUID();busy=false;restoring=false;sessionNote="تم حذف بيانات الاستعادة."
     }
     private func session(_ api:DailyAPI,_ token:UUID) async throws {
         await api.start()
@@ -254,7 +265,9 @@ private final class NoRedirect:NSObject,URLSessionTaskDelegate {
             }
             uid=expected
         }
+        guard generation==token else{throw CancellationError()}
         guard uid==expected else{throw CheckError.session}
+        verifiedAt=Date();sessionNote=""
         for cookie in api.jar.cookies(for:api.base) ?? [] {
             guard generation==token else{throw CancellationError()}
             await api.store.setCookie(cookie)
@@ -283,6 +296,7 @@ private final class NoRedirect:NSObject,URLSessionTaskDelegate {
     func check(automatic:Bool=false) async {
         guard !busy,!restoring,!identity.isEmpty,let id=UUID(uuidString:active) else{return}
         let day=dayKey(), token=generation
+        var stage="التحقق من الحساب"
         busy=true;report=nil;note="جارٍ التحقق من تقرير اليوم…"
         defer{if generation==token{busy=false;schedule()}}
         let api=DailyAPI(id)
@@ -290,13 +304,18 @@ private final class NoRedirect:NSObject,URLSessionTaskDelegate {
         do {
             try await session(api,token)
             guard token==generation else{return}
+            stage="جلب تقرير اليوم"
+            let list=try await api.rows("activity-remain-students")
+            guard token==generation else{return}
+            stage="مطابقة الحلقات"
             let roster=try? await api.roster()
-            let list=try await api.rows("activity-remain-students?date="+day)
             try Task.checkCancellation()
             guard token==generation,day==dayKey() else{return}
-            let result=try DailyReport(day:day,rows:list,roster:roster)
+            let result=try DailyReport.verified(day:day,rows:list,roster:roster)
             report=result
             note=result.completeList ? "آخر فحص " + result.checked.formatted(date:.omitted,time:.shortened) : "قائمة الحلقات غير متاحة. يظهر المتبقي المؤكد فقط."
+            if result.count==0 {note="لم يُرجع الموقع طلابًا متبقين اليوم. قد لا توجد خطة لهذا اليوم."}
+            stage="إرسال الإشعار"
             if due {
                 if result.count>0 {
                     let detail=includeNames ? result.expanded : result.body
@@ -308,7 +327,8 @@ private final class NoRedirect:NSObject,URLSessionTaskDelegate {
             failures=0
         }catch{
             guard generation==token,!Task.isCancelled else{return}
-            note="تعذر التحقق من تقرير اليوم. لم يُسجّل اكتمال الحلقات."
+            note=diagnostic(error,stage)
+            if stage=="التحقق من الحساب" {sessionNote=note}
             if case CheckError.session=error {note="تحقق من تسجيل الدخول للحساب النشط."}
             if automatic && due {
                 failures+=1
@@ -335,8 +355,8 @@ final class AlertDelegate:NSObject,UIApplicationDelegate,UNUserNotificationCente
 }
 struct DailyScreen:View {
     @ObservedObject var d=Daily.shared
-    @State private var name=""
-    @State private var password=""
+
+
     @State private var copied=""
     private func copy(_ text:String,_ id:String){
         UIPasteboard.general.setItems([["public.utf8-plain-text":text]],options:[.localOnly:true,.expirationDate:Date().addingTimeInterval(300)])
@@ -395,17 +415,162 @@ struct DailyScreen:View {
                 }
             }
             if !d.identity.isEmpty {
-                Section("استعادة الدخول تلقائيًا"){
-                    if d.saved {Button("حذف بيانات الاستعادة",role:.destructive){d.clear()}}
-                    Text("اختياري. أدخل بيانات الحساب المفتوح مرة واحدة للتحقق منها وحفظها في سلسلة مفاتيح هذا الجهاز.").font(.footnote)
-                    TextField("اسم المستخدم",text:$name).textInputAutocapitalization(.never).autocorrectionDisabled().textContentType(.username)
-                    SecureField("كلمة المرور",text:$password).textContentType(.password)
-                    Button("تحقق واحفظ"){Task{await d.save(name,password);password=""}}.disabled(name.isEmpty || password.isEmpty || d.busy)
-                }
+                TrialSection(d:d)
+                RecoverySection(d:d)
             }
         }.navigationTitle("التنفيذ اليومي").navigationBarTitleDisplayMode(.inline)
-        .onChange(of:d.identity){_,_ in name="";password="";copied=""}
+        .onChange(of:d.identity){_,_ in copied=""}
         .onChange(of:d.report?.checked){_,_ in copied=""}
         .task {if !d.identity.isEmpty && d.report==nil {await d.check()}}
+    }
+}
+
+extension Daily {
+    private func diagnostic(_ error:Error,_ stage:String)->String {
+        let message:String
+        switch error {
+        case CheckError.session:message="تحقق من تسجيل دخول الحساب النشط."
+        case CheckError.http(let code):message="رد الموقع برمز HTTP "+String(code)
+        case CheckError.incomplete:message="وصل جزء من البيانات فقط."
+        case CheckError.rejected:message="لم يؤكد الموقع نجاح الطلب."
+        case CheckError.wrongDay:message="تعذر مطابقة تاريخ التقرير."
+        case CheckError.duplicate:message="تكرر معرّف طالب في الحلقة."
+        case let e as URLError:message="خطأ اتصال ("+String(e.errorCode)+")."
+        default:message="صيغة البيانات غير متوقعة."
+        }
+        return stage+" — "+message
+    }
+    func testConnection() async {
+        guard !busy,!restoring,let id=UUID(uuidString:active) else{return}
+        let token=generation
+        busy=true;sessionNote="جارٍ اختبار الاتصال…"
+        defer{if generation==token{busy=false}}
+        let api=DailyAPI(id)
+        defer{api.client.invalidateAndCancel()}
+        do {
+            try await session(api,token)
+            if token==generation {sessionNote="تم التحقق من جلسة الحساب المفتوح."}
+        } catch {if token==generation{sessionNote=diagnostic(error,"اختبار الاتصال")}}
+    }
+    func preview(_ date:Date,at when:Date?,send:Bool) async {
+        guard !busy,!restoring,!identity.isEmpty,let id=UUID(uuidString:active) else{return}
+        let day=dayKey(date),token=generation
+        guard day<=dayKey() else{return}
+        busy=true;previewReport=nil;previewNote="جارٍ جلب التقرير…"
+        defer{if generation==token{busy=false}}
+        let api=DailyAPI(id)
+        defer{api.client.invalidateAndCancel()}
+        var stage="التحقق من الحساب"
+        do {
+            try await session(api,token)
+            guard generation==token else{return}
+            stage="تقرير "+day
+            let rows=try await api.rows("activity-remain-students?date="+day)
+            guard generation==token else{return}
+            guard !rows.isEmpty else{previewNote="لم يرجع الموقع متبقين لهذا التاريخ. لم يُرسل إشعار.";return}
+            guard day==dayKey() || rows.allSatisfy({($0["date"] as? String)?.isEmpty==false}) else{throw CheckError.wrongDay}
+            let result=try DailyReport(day:day,rows:rows,roster:nil)
+            previewReport=result
+            previewNote="المتبقون حسب الموقع في "+day
+            guard send else{return}
+            stage="إرسال التجربة"
+            guard try await alerts.requestAuthorization(options:[.alert,.sound]) else{previewNote="فعّل إشعارات ناظم من إعدادات الآيفون.";return}
+            guard token==generation else{return}
+            let content=UNMutableNotificationContent()
+            content.title="تجربة · "+day+" · المتبقي "+String(result.count)
+            content.body=includeNames ? result.expanded : result.body
+            content.sound = .default
+            var trigger:UNNotificationTrigger?
+            if let when {
+                guard when.timeIntervalSinceNow>1 else{previewNote="اختر وقتًا لاحقًا.";return}
+                trigger=UNTimeIntervalNotificationTrigger(timeInterval:when.timeIntervalSinceNow,repeats:false)
+            }
+            let requestID=when==nil ? "daily.preview.now" : "daily.preview"
+            try await alerts.add(UNNotificationRequest(identifier:requestID,content:content,trigger:trigger))
+            guard generation==token else{
+                alerts.removePendingNotificationRequests(withIdentifiers:[requestID])
+                alerts.removeDeliveredNotifications(withIdentifiers:[requestID])
+                return
+            }
+            previewNote=when.map{"جُدولت تجربة واحدة في "+$0.formatted(date:.abbreviated,time:.shortened)} ?? "تم إرسال تجربة "+day
+        } catch {if generation==token{previewNote=diagnostic(error,stage)}}
+    }
+}
+
+private struct RecoverySection:View {
+    @ObservedObject var d:Daily
+    @State private var editing=false
+    @State private var confirm=false
+    @State private var name=""
+    @State private var password=""
+    var body:some View {
+        Section("استعادة الدخول تلقائيًا"){
+            if d.saved {
+                Label("بيانات الدخول محفوظة",systemImage:"checkmark.shield.fill").foregroundStyle(.green).font(.headline)
+                LabeledContent("اسم المستخدم",value:d.masked)
+                LabeledContent("كلمة المرور",value:"••••••••")
+            }
+            if let last=d.verifiedAt {
+                LabeledContent("آخر تحقق ناجح",value:last.formatted(date:.abbreviated,time:.shortened))
+            }
+            if !d.sessionNote.isEmpty {Text(d.sessionNote).font(.footnote)}
+            Button("اختبار الاتصال"){Task{await d.testConnection()}}.disabled(d.busy)
+            if d.saved {
+                Button(editing ? "إلغاء التعديل" : "تعديل البيانات"){editing.toggle();password="";name=""}
+                Button("حذف بيانات الاستعادة",role:.destructive){confirm=true}
+                    .confirmationDialog("حذف بيانات الاستعادة من هذا الجهاز؟",isPresented:$confirm,titleVisibility:.visible){
+                        Button("حذف",role:.destructive){d.clear();editing=false;password="";name=""}
+                    }
+            }
+            if !d.saved || editing {
+                Text("اختياري. تُحفظ بيانات الاستعادة في سلسلة مفاتيح هذا الجهاز بعد التحقق منها.").font(.footnote)
+                TextField("اسم المستخدم",text:$name).textInputAutocapitalization(.never).autocorrectionDisabled().textContentType(.username)
+                SecureField("كلمة المرور",text:$password).textContentType(.password)
+                Button("تحقق واحفظ"){
+                    Task {
+                        await d.save(name,password)
+                        password=""
+                        if d.saved && d.sessionNote.hasPrefix("تم التحقق"){editing=false;name=""}
+                    }
+                }.disabled(name.isEmpty || password.isEmpty || d.busy)
+            }
+        }.disabled(d.busy)
+        .onChange(of:d.active){_,_ in password="";name="";editing=false}
+    }
+}
+
+private struct TrialSection:View {
+    @ObservedObject var d:Daily
+    @State private var date=Date()
+    @State private var when=Date().addingTimeInterval(180)
+    @State private var schedule=false
+    var body:some View {
+        Section("اختبار تقرير بتاريخ محدد"){
+            DatePicker("تاريخ التقرير",selection:$date,in:...Date(),displayedComponents:.date)
+                .environment(\.timeZone,TimeZone(identifier:"Asia/Riyadh")!)
+                .onChange(of:date){_,_ in d.previewReport=nil;d.previewNote=""}
+            Button("عرض التقرير"){Task{await d.preview(date,at:nil,send:false)}}
+            Toggle("تحديد موعد للتجربة",isOn:$schedule)
+            if schedule {
+                DatePicker("موعد الإرسال",selection:$when)
+            }
+            Button {
+                Task{await d.preview(date,at:schedule ? when : nil,send:true)}
+            } label:{
+                Label(schedule ? "جدولة تجربة واحدة" : "إرسال التقرير الآن",systemImage:"paperplane")
+            }
+            Text("تُقرأ البيانات الآن. الجدولة تختبر وصول الإشعار مرة واحدة وتستبدل التجربة السابقة، ولا تغيّر التذكير اليومي.").font(.footnote).foregroundStyle(.secondary)
+            if !d.previewNote.isEmpty {Text(d.previewNote).font(.footnote)}
+            if let r=d.previewReport {
+                Text("المتبقي "+String(r.count)+" · عدد الحلقات "+String(r.circles.count)).bold()
+                ForEach(r.circles){item in
+                    DisclosureGroup(item.line){Text(item.students.joined(separator:"\n")).frame(maxWidth:.infinity,alignment:.leading)}
+                }
+            }
+            Button("إلغاء التجربة المجدولة",role:.destructive){
+                alerts.removePendingNotificationRequests(withIdentifiers:["daily.preview"])
+                d.previewNote="لا توجد تجربة مجدولة."
+            }
+        }.disabled(d.busy)
     }
 }
