@@ -112,10 +112,16 @@ private final class NoRedirect:NSObject,URLSessionTaskDelegate {
 
 @MainActor final class Daily:ObservableObject {
     static let shared=Daily()
+    @Published var split=defaults.bool(forKey:"daily.split"){
+        didSet{defaults.set(split,forKey:"daily.split");cancelTrial()}
+    }
+    func cancelTrial(){
+        alerts.removePendingNotificationRequests(withIdentifiers:["daily.preview"]+(0..<48).map{"daily.preview."+String($0)})
+    }
     @Published var includeNames=defaults.bool(forKey:"daily.names") {
         didSet {
             defaults.set(includeNames,forKey:"daily.names")
-            if !includeNames {alerts.removeAllDeliveredNotifications()}
+            if !includeNames {cancelTrial();alerts.removeAllDeliveredNotifications()}
         }
     }
     @Published var show=false
@@ -129,7 +135,7 @@ private final class NoRedirect:NSObject,URLSessionTaskDelegate {
     }
     func resetPreview(){
         previewReport=nil;previewNote="";verifiedAt=nil;sessionNote=""
-        alerts.removePendingNotificationRequests(withIdentifiers:["daily.preview"])
+        cancelTrial()
     }
     @Published var report:DailyReport?
     @Published var note=""
@@ -172,6 +178,7 @@ private final class NoRedirect:NSObject,URLSessionTaskDelegate {
         schedule()
     }
     func forget(_ id:UUID) {
+        for k in defaults.dictionaryRepresentation().keys where k.hasPrefix("teacher."+id.uuidString+"."){defaults.removeObject(forKey:k)}
         Vault.remove(id.uuidString)
         guard active==id.uuidString else{return}
         identity="";saved=false;report=nil;resetPreview();generation=UUID();busy=false;restoring=false
@@ -318,8 +325,7 @@ private final class NoRedirect:NSObject,URLSessionTaskDelegate {
             stage="إرسال الإشعار"
             if due {
                 if result.count>0 {
-                    let detail=includeNames ? result.expanded : result.body
-                    try await notify("المتبقي من التنفيذ اليومي · \(result.count)",detail)
+                    try await deliver(result,id:"daily."+active+"."+day,trial:false,trigger:nil)
                 } else {alerts.removeAllDeliveredNotifications()}
                 guard token==generation else{return}
                 defaults.set(day,forKey:"daily.sent."+key)
@@ -364,6 +370,8 @@ struct DailyScreen:View {
     }
     var body:some View {
         Form {
+            Section {
+                NavigationLink { Form {
             Section("التذكير اليومي"){
                 Toggle("إرسال التذكير",isOn:Binding(get:{d.enabled},set:{on in
                     if on{Task{await d.authorize()}}else{d.enabled=false;d.configure()}
@@ -381,11 +389,21 @@ struct DailyScreen:View {
                             }))
                         }
                     }
-                    Toggle("تضمين أسماء الطلاب في الإشعار",isOn:$d.includeNames)
+                    Toggle("معاينة أسماء الطلاب",isOn:$d.includeNames)
+                    if d.includeNames {
+                        Toggle("إشعار صامت لكل حلقة مع الملخص",isOn:$d.split)
+                        Text("يعرض الملخص عينة من الحلقة الأولى، أو اختر إشعارات منفصلة لأول ٤٨ حلقة لعرض ثلاثة أسماء لكل حلقة. افتح التقرير لبقية الأسماء.").font(.footnote)
+                    }
                     Text("قد تظهر الأسماء على شاشة القفل حسب إعدادات المعاينة. افتح التقرير لعرض القوائم الطويلة.").font(.footnote).foregroundStyle(.secondary)
                     Button("تجربة الإشعار"){Task{await d.test()}}
                 }
                 Text("لآخر حساب مفتوح فقط. قد يؤخر الآيفون فحص الخلفية. عند اكتمال جميع الحلقات لا يُرسل تذكير.").font(.footnote).foregroundStyle(.secondary)
+            }
+                }.navigationTitle("التذكير اليومي") } label:{Label("التذكير والإشعارات",systemImage:"bell.badge")}
+                if !d.identity.isEmpty {
+                    NavigationLink {Form{TrialSection(d:d)}.navigationTitle("اختبار التقرير")} label:{Label("تجربة بتاريخ محدد",systemImage:"calendar")}
+                    NavigationLink {Form{RecoverySection(d:d)}.navigationTitle("الدخول")} label:{Label(d.saved ? "الدخول · محفوظ" : "استعادة الدخول",systemImage:"lock.shield")}
+                }
             }
             Section("تقرير اليوم"){
                 if d.identity.isEmpty {Text("افتح حسابك وسجّل الدخول أولًا.")}
@@ -396,7 +414,9 @@ struct DailyScreen:View {
                 if !d.note.isEmpty {Text(d.note).font(.footnote)}
                 if let r=d.report,r.date==dayKey(){
                     Text("إجمالي المتبقي · \(r.count)").bold()
+                    if let company=r.sharedCompany {Text(company).foregroundStyle(.secondary)}
                     if r.count>0 {
+                        NavigationLink {TeacherList(report:r,scope:d.active+"."+d.identity)} label:{Label("المعلمون المتأخرون",systemImage:"person.2")}
                         Button(copied=="all" ? "تم النسخ" : "نسخ جميع الرسائل"){
                             copy(r.circles.filter{!$0.students.isEmpty}.map(\.message).joined(separator:"\n\n"),"all")
                         }
@@ -404,19 +424,16 @@ struct DailyScreen:View {
                 }
             }
             if let r=d.report,r.date==dayKey(){
-                ForEach(r.circles){ c in
-                    Section {
-                        Text(c.line).font(.headline)
-                        if !c.students.isEmpty {
-                            Text(c.students.joined(separator:"\n")).lineSpacing(5)
-                            Button {copy(c.message,c.id)} label:{Label(copied==c.id ? "تم النسخ" : "نسخ رسالة الحلقة",systemImage:"doc.on.doc")}.buttonStyle(.borderless)
+                ForEach(r.pending){ c in
+                    Section {CircleRow(circle:c,scope:d.active+"."+d.identity,common:r.sharedCompany != nil).id(d.active+d.identity+c.id)}
+                }
+                if r.circles.contains(where:{$0.students.isEmpty}){
+                    Section("الحلقات المكتملة"){
+                        ForEach(r.circles.filter{$0.students.isEmpty}){ c in
+                            Label(r.sharedCompany==nil ? c.title : c.name,systemImage:"checkmark.circle.fill").foregroundStyle(.green)
                         }
                     }
                 }
-            }
-            if !d.identity.isEmpty {
-                TrialSection(d:d)
-                RecoverySection(d:d)
             }
         }.navigationTitle("التنفيذ اليومي").navigationBarTitleDisplayMode(.inline)
         .onChange(of:d.identity){_,_ in copied=""}
@@ -476,22 +493,14 @@ extension Daily {
             stage="إرسال التجربة"
             guard try await alerts.requestAuthorization(options:[.alert,.sound]) else{previewNote="فعّل إشعارات ناظم من إعدادات الآيفون.";return}
             guard token==generation else{return}
-            let content=UNMutableNotificationContent()
-            content.title="تجربة · "+day+" · المتبقي "+String(result.count)
-            content.body=includeNames ? result.expanded : result.body
-            content.sound = .default
             var trigger:UNNotificationTrigger?
             if let when {
                 guard when.timeIntervalSinceNow>1 else{previewNote="اختر وقتًا لاحقًا.";return}
                 trigger=UNTimeIntervalNotificationTrigger(timeInterval:when.timeIntervalSinceNow,repeats:false)
             }
             let requestID=when==nil ? "daily.preview.now" : "daily.preview"
-            try await alerts.add(UNNotificationRequest(identifier:requestID,content:content,trigger:trigger))
-            guard generation==token else{
-                alerts.removePendingNotificationRequests(withIdentifiers:[requestID])
-                alerts.removeDeliveredNotifications(withIdentifiers:[requestID])
-                return
-            }
+            if when != nil {cancelTrial()}
+            try await deliver(result,id:requestID,trial:true,trigger:trigger)
             previewNote=when.map{"جُدولت تجربة واحدة في "+$0.formatted(date:.abbreviated,time:.shortened)} ?? "تم إرسال تجربة "+day
         } catch {if generation==token{previewNote=diagnostic(error,stage)}}
     }
@@ -568,9 +577,170 @@ private struct TrialSection:View {
                 }
             }
             Button("إلغاء التجربة المجدولة",role:.destructive){
-                alerts.removePendingNotificationRequests(withIdentifiers:["daily.preview"])
+                d.cancelTrial()
                 d.previewNote="لا توجد تجربة مجدولة."
             }
         }.disabled(d.busy)
+    }
+}
+
+private struct CircleRow:View {
+    let circle:ReportCircle
+    let scope:String
+    let common:Bool
+    @State private var expanded=false
+    @State private var editing=false
+    @State private var draft=""
+    @State private var number=""
+    @State private var copied=false
+    @State private var failed=false
+    @State private var sendAfter=false
+    private var storage:String {"teacher."+scope+"."+circle.id}
+    private func copy(){
+        UIPasteboard.general.setItems([["public.utf8-plain-text":circle.message]],options:[.localOnly:true,.expirationDate:Date().addingTimeInterval(300)])
+        copied=true
+    }
+    private func launch(){
+        guard let url=circle.whatsapp(number) else{failed=true;return}
+        UIApplication.shared.open(url,options:[:]){ok in failed = !ok}
+    }
+    private func edit(_ send:Bool){
+        sendAfter=send;draft=number.isEmpty ? "" : "+"+number;editing=true
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:10){
+            HStack {
+                Image(systemName:circle.students.isEmpty ? "checkmark.circle.fill" : "clock.fill")
+                    .foregroundStyle(circle.students.isEmpty ? Color.green : Color.orange)
+                Text(common ? circle.name : circle.title).font(.headline)
+                Spacer()
+                Text(circle.students.isEmpty ? "مكتملة" : "متبقي "+String(circle.students.count))
+                    .font(.caption.bold()).padding(.horizontal,9).padding(.vertical,5).background(.quaternary,in:Capsule())
+            }
+            if !circle.students.isEmpty {
+                Text(circle.students.prefix(expanded ? circle.students.count : 3).joined(separator:"\n")).font(.subheadline).lineSpacing(5)
+                if circle.students.count>3 {
+                    Button(expanded ? "إخفاء البقية" : "عرض البقية (\(circle.students.count-3))"){
+                        withAnimation(.easeInOut(duration:0.2)){expanded.toggle()}
+                    }.font(.subheadline)
+                }
+                Divider()
+                HStack(spacing:14){
+                    Button {if number.isEmpty{edit(true)}else{launch()}} label:{
+                        Label("إرسال للمعلم",systemImage:"message.fill").font(.subheadline.bold())
+                    }.tint(.green)
+                    Spacer()
+                    Button {copy()} label:{Label(copied ? "تم النسخ" : "نسخ",systemImage:copied ? "checkmark" : "doc.on.doc")}.font(.subheadline)
+                    Menu {
+                        Button(number.isEmpty ? "إضافة رقم المعلم" : "تعديل الرقم +"+number){edit(false)}
+                        if !number.isEmpty {
+                            Button("إزالة الرقم",role:.destructive){defaults.removeObject(forKey:storage);number=""}
+                        }
+                    } label:{Image(systemName:"ellipsis.circle").font(.title3)}.accessibilityLabel("رقم المعلم")
+                }
+                if !number.isEmpty {Text("واتساب · +"+number).font(.caption).foregroundStyle(.secondary)}
+            }
+        }.buttonStyle(.borderless).padding(.vertical,5)
+        .onAppear{number=defaults.string(forKey:storage) ?? ""}
+        .sheet(isPresented:$editing,onDismiss:{if sendAfter{sendAfter=false;launch()}}){
+            NavigationStack {
+                Form {
+                    Section(circle.title){
+                        TextField("05xxxxxxxx",text:$draft).keyboardType(.phonePad).environment(\.layoutDirection,.leftToRight)
+                        Text("رقم سعودي أو رقم دولي مع رمز البلد. يُحفظ على جهازك لهذه الحلقة والحساب فقط. راجع المستلم في واتساب قبل الإرسال.").font(.footnote)
+                    }
+                    Button(sendAfter ? "حفظ وفتح واتساب" : "حفظ الرقم"){
+                        guard let value=ReportCircle.phone(draft) else{return}
+                        defaults.set(value,forKey:storage);number=value;editing=false
+                    }.disabled(ReportCircle.phone(draft)==nil)
+                }.navigationTitle("رقم المعلم").navigationBarTitleDisplayMode(.inline)
+                .toolbar{ToolbarItem(placement:.cancellationAction){Button("إلغاء"){sendAfter=false;editing=false}}}
+            }.presentationDetents([.medium,.large]).interactiveDismissDisabled()
+        }
+        .alert("تعذر فتح واتساب",isPresented:$failed){
+            Button("نسخ الرسالة"){copy()}
+            Button("إغلاق",role:.cancel){}
+        } message:{Text("تحقق من تثبيت واتساب. يمكنك نسخ الرسالة كاملة.")}
+    }
+}
+
+private struct TeacherList:View {
+    let report:DailyReport
+    let scope:String
+    @State private var done=Set<String>()
+    @State private var failed=false
+    var drafts:[TeacherDraft] {
+        TeacherDraft.list(report){defaults.string(forKey:"teacher."+scope+"."+$0.id)}
+    }
+    var body:some View {
+        List {
+            Section {
+                Text("راجعت \(done.count) من \(drafts.count) · تُجمع حلقات الرقم الواحد في رسالة خاصة واحدة.").font(.subheadline)
+                Text("بعد الإرسال في واتساب، اضغط الدائرة لتسجيل المتابعة. تُصفّر العلامات عند مغادرة هذه القائمة.").font(.footnote).foregroundStyle(.secondary)
+            }
+            ForEach(drafts){draft in
+                HStack {
+                    Button {
+                        if !done.insert(draft.id).inserted {done.remove(draft.id)}
+                    } label:{Image(systemName:done.contains(draft.id) ? "checkmark.circle.fill" : "circle").font(.title2)}.accessibilityLabel("تحديد المتابعة")
+                    VStack(alignment:.leading){
+                        Text(draft.groups.map(\.name).joined(separator:"، ")).bold()
+                        Text("+"+draft.id).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("واتساب"){
+                        guard let url=draft.groups.first?.whatsapp(draft.id,text:draft.message) else{return}
+                        UIApplication.shared.open(url,options:[:]){ok in failed = !ok}
+                    }.tint(.green)
+                }.buttonStyle(.borderless)
+            }
+            Section("حلقات تحتاج رقم المعلم"){
+                ForEach(report.pending.filter{defaults.string(forKey:"teacher."+scope+"."+$0.id)==nil}){c in
+                    Text(c.title)
+                }
+                Text("أضف الرقم من زر إرسال للمعلم في بطاقة الحلقة.").font(.footnote)
+            }
+        }.navigationTitle("المعلمون المتأخرون").navigationBarTitleDisplayMode(.inline)
+        .alert("تعذر فتح واتساب",isPresented:$failed){Button("إغلاق",role:.cancel){}}
+    }
+}
+
+extension Daily {
+    private func deliver(_ r:DailyReport,id:String,trial:Bool,trigger:UNNotificationTrigger?) async throws {
+        let token=generation
+        let title=(trial ? "تجربة "+r.date : "متبقي التنفيذ اليومي")+" · "+String(r.count)
+        let summary=UNMutableNotificationContent()
+        summary.title=title+(r.sharedCompany.map{" · "+$0} ?? "")
+        summary.body=r.compact
+        summary.sound = .default
+        summary.threadIdentifier=id
+        let groups=r.pending
+        if includeNames,let first=groups.first,(!split || groups.count==1){
+            summary.body=(groups.count==1 ? first.name : "من "+first.name)+" · "+first.previewNames+"\n"+r.compact
+        }
+        var ids=[String]()
+        do {
+            if includeNames && split && groups.count>1 {
+                for (i,c) in groups.prefix(48).enumerated(){
+                    guard generation==token,includeNames,split else{throw CancellationError()}
+                    let detail=UNMutableNotificationContent()
+                    detail.title=(trial ? "تجربة · " : "")+(r.sharedCompany==nil ? c.title : c.name)+" · "+String(c.students.count)
+                    detail.body=c.previewNames
+                    detail.threadIdentifier=id
+                    detail.interruptionLevel = .passive
+                    let key=id+"."+String(i)
+                    ids.append(key)
+                    try await alerts.add(UNNotificationRequest(identifier:key,content:detail,trigger:trigger))
+                }
+            }
+            guard generation==token else{throw CancellationError()}
+            ids.append(id)
+            try await alerts.add(UNNotificationRequest(identifier:id,content:summary,trigger:trigger))
+            guard generation==token else{throw CancellationError()}
+        }catch{
+            alerts.removePendingNotificationRequests(withIdentifiers:ids)
+            alerts.removeDeliveredNotifications(withIdentifiers:ids)
+            throw error
+        }
     }
 }

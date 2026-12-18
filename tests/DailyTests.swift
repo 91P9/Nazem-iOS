@@ -24,6 +24,15 @@ import Foundation
         precondition(nested.count==3)
         precondition((try? DailyReport.readRows(["status":false,"data":[]]))==nil)
         precondition((try? DailyReport.readRows(["status":true,"data":entries,"last_page":"2"]))==nil)
+        precondition(!report.compact.contains("مجمع"))
+        precondition(ReportCircle.phone("٠٥٠ ١٢٣ ٤٥٦٧")=="966501234567")
+        precondition(ReportCircle.phone("05x")==nil)
+        let drafts=TeacherDraft.list(report){_ in "966501234567"}
+        precondition(drafts.count==1 && drafts[0].groups.count==2 && drafts[0].message.contains("طالب 3"))
+        let separate=TeacherDraft.list(report){$0.name=="أ" ? "966501234567":"966501234568"}
+        precondition(separate.count==2 && !separate[0].message.contains("طالب 1"))
+        let url=report.circles[0].whatsapp("966501234567",text:"س & +")!
+        precondition(URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems?.last?.value=="س & +")
         print("Daily checks passed")
     }
 }

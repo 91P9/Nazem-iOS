@@ -64,3 +64,63 @@ struct DailyReport {
         date=day;checked=Date();completeList=roster != nil
     }
 }
+
+extension ReportCircle {
+    var previewNames:String {
+        let extra=students.count-3
+        return students.prefix(3).joined(separator:"، ")+(extra>0 ? "… و\(extra) آخرين" : "")
+    }
+    static func phone(_ raw:String)->String? {
+        let input=raw.trimmingCharacters(in:.whitespacesAndNewlines)
+        var digits=""
+        for (index,c) in input.enumerated(){
+            if let n=c.wholeNumberValue,(0...9).contains(n){digits+=String(n)}
+            else if !(c=="+" && index==0) && !" -()".contains(c){return nil}
+        }
+        if digits.hasPrefix("00"){digits=String(digits.dropFirst(2))}
+        else if !input.hasPrefix("+") && digits.hasPrefix("05") && digits.count==10 {digits="966"+digits.dropFirst()}
+        else if !input.hasPrefix("+") && digits.hasPrefix("5") && digits.count==9 {digits="966"+digits}
+        guard (8...15).contains(digits.count),!digits.hasPrefix("0") else{return nil}
+        if digits.hasPrefix("966") && (digits.count != 12 || !digits.hasPrefix("9665")){return nil}
+        return digits
+    }
+    func whatsapp(_ digits:String,text:String?=nil)->URL? {
+        guard Self.phone("+"+digits)==digits else{return nil}
+        var components=URLComponents()
+        components.scheme="whatsapp";components.host="send"
+        components.queryItems=[URLQueryItem(name:"phone",value:digits),URLQueryItem(name:"text",value:text ?? message)]
+        components.percentEncodedQuery=components.percentEncodedQuery?.replacingOccurrences(of:"+",with:"%2B")
+        return components.url
+    }
+}
+extension DailyReport {
+    var sharedCompany:String? {Set(circles.map(\.company)).count==1 ? circles.first?.company : nil}
+    var pending:[ReportCircle] {circles.filter{!$0.students.isEmpty}}
+    var compact:String {
+        let common=sharedCompany
+        return circles.map{ c in
+            let label=common==nil ? c.title : c.name
+            return c.students.isEmpty ? "🟢 "+label : "🟠 "+String(c.students.count)+" · "+label
+        }.joined(separator:"\n")
+    }
+}
+
+struct TeacherDraft:Identifiable {
+    let id:String
+    var groups:[ReportCircle]
+    var message:String {
+        if groups.count==1 {return groups[0].message}
+        return "السلام عليكم ورحمة الله وبركاته\nالمتبقي من التنفيذ اليومي\n\n"+groups.map { group in
+            group.title+" (\(group.students.count))\n"+group.students.enumerated().map{"\($0.offset+1). \($0.element)"}.joined(separator:"\n")
+        }.joined(separator:"\n\n")+"\nنأمل إكمال الإدخال، جزاكم الله خيرًا."
+    }
+    static func list(_ report:DailyReport,phone:(ReportCircle)->String?)->[TeacherDraft]{
+        var drafts=[TeacherDraft]()
+        for c in report.pending {
+            guard let p=phone(c),ReportCircle.phone("+"+p)==p else{continue}
+            if let i=drafts.firstIndex(where:{$0.id==p}){drafts[i].groups.append(c)}
+            else{drafts.append(TeacherDraft(id:p,groups:[c]))}
+        }
+        return drafts
+    }
+}
