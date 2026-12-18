@@ -33,6 +33,21 @@ import Foundation
         precondition(separate.count==2 && !separate[0].message.contains("طالب 1"))
         let url=report.circles[0].whatsapp("966501234567",text:"س & +")!
         precondition(URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems?.last?.value=="س & +")
+        let midnight=Date(timeIntervalSince1970:0)
+        let first=ReminderSlot(day:day,minute:1200,start:midnight)
+        let second=ReminderSlot(day:day,minute:1230,start:midnight)
+        precondition(!first.due(first.target.addingTimeInterval(-1),done:[],allowed:true))
+        precondition(first.due(first.target,done:[],allowed:true))
+        let handled=first.recording([])
+        precondition(!first.due(first.target.addingTimeInterval(60),done:handled,allowed:true))
+        precondition(second.due(second.target,done:handled,allowed:true))
+        precondition(!second.due(second.target,done:handled,allowed:false))
+        let both=second.recording(handled)
+        precondition(!first.due(second.target,done:both,allowed:true))
+        precondition(!second.due(second.target,done:both,allowed:true))
+        let tomorrow=ReminderSlot(day:"2026-12-19",minute:1200,start:midnight.addingTimeInterval(86400))
+        precondition(tomorrow.due(tomorrow.target,done:both,allowed:true))
+        precondition(tomorrow.recording(both).count==1)
         print("Daily checks passed")
     }
 }

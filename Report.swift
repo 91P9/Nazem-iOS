@@ -124,3 +124,18 @@ struct TeacherDraft:Identifiable {
         return drafts
     }
 }
+
+struct ReminderSlot {
+    let day:String
+    let minute:Int
+    let start:Date
+    var target:Date { start.addingTimeInterval(Double(minute*60)) }
+    var stamp:String {day+"."+String(minute)}
+    func due(_ now:Date,done:[String],allowed:Bool)->Bool {
+        let delay=now.timeIntervalSince(target)
+        return allowed && delay>=0 && delay<10800 && !done.contains(stamp)
+    }
+    func recording(_ done:[String])->[String] {
+        done.filter{$0.hasPrefix(day+".") && $0 != stamp}+[stamp]
+    }
+}

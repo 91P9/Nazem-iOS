@@ -57,8 +57,8 @@ jobs:
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: ناظم 55
-          path: ناظم 55.ipa
+          name: ناظم 56
+          path: ناظم 56.ipa
           if-no-files-found: error
 
 

@@ -542,7 +542,9 @@ struct MainScreen:View {
             .sheet(isPresented: $showSettings) {
                 SettingsScreen().environmentObject(p).presentationDragIndicator(.visible)
             }
-            .onChange(of: scenePhase) { phase in browser?.setActive(!choose && phase == .active) }
+            .onChange(of: scenePhase) { phase in
+                browser?.setActive(!choose && phase == .active)
+                Daily.shared.phaseChanged(phase) }
             .onChange(of: p.profiles) { _ in
                 if let current = profile, let updated = p.profiles.first(where: { $0.id == current.id }) {
                     profile = updated
@@ -903,11 +905,15 @@ struct SettingsScreen:View {
                             Text("خصّص المظهر وطريقة العرض بما يناسبك.").font(.subheadline).foregroundStyle(.secondary)
                         }.frame(maxWidth:.infinity,alignment:.leading).padding(.top,8)
 
-                        settingsCard(title:"التنفيذ اليومي",subtitle:"تقرير الحلقات واستعادة الدخول",icon:"bell.badge") {
-                            NavigationLink { DailyScreen() } label: {
-                                Label("التقرير وموعد التذكير",systemImage:"calendar.badge.clock")
-                            }
-                        }
+                        NavigationLink { DailyScreen() } label: {
+                            settingsCard(title:"التنفيذ اليومي",subtitle:"تقرير الحلقات واستعادة الدخول",icon:"bell.badge") {
+                                HStack {
+                                    Label("التقرير وموعد التذكير",systemImage:"calendar.badge.clock")
+                                    Spacer()
+                                    Image(systemName:"chevron.forward")
+                                }.foregroundStyle(p.palette.color)
+                            }.contentShape(Rectangle())
+                        }.buttonStyle(.plain)
                         settingsCard(title:"المظهر",subtitle:"اختر لوحة هادئة أو اتبع إعداد الجهاز.",icon:"circle.lefthalf.filled") {
                             Toggle("اتباع مظهر النظام",isOn:$p.followsSystem).tint(p.palette.color)
                             ForEach(Palette.all) { palette in

@@ -160,11 +160,53 @@ private final class NoRedirect:NSObject,URLSessionTaskDelegate {
     }
     init(){
         saved = !identity.isEmpty && Vault.read(active)?["uid"]==identity
-        timer=Timer.scheduledTimer(withTimeInterval:15,repeats:true){ _ in
+        // Preserve a completed appointment when upgrading from build 55.
+        if !identity.isEmpty,defaults.string(forKey:"daily.sent."+key)==dayKey(),done.isEmpty {
+            defaults.set(slot.recording([]),forKey:ledger)
+        }
+    }
+    private var revision=UUID()
+    private var lease:UIBackgroundTaskIdentifier = .invalid
+    @Published private(set) var nextCheck:Date?
+    @Published private(set) var warning=""
+    private var ledger:String {"daily.slots."+key}
+    private var done:[String] {defaults.stringArray(forKey:ledger) ?? []}
+    private var slot:ReminderSlot {
+        let now=Date()
+        return ReminderSlot(day:dayKey(now),minute:minute,start:calendar.startOfDay(for:now))
+    }
+    private func finishLease(){
+        if lease != .invalid {
+            let old=lease
+            lease = .invalid
+            UIApplication.shared.endBackgroundTask(old)
+        }
+    }
+    func phaseChanged(_ phase:ScenePhase){
+        if phase == .active {
+            finishLease()
+            Task { await self.tick(); self.armTimer() }
+        } else if phase == .background,enabled,!identity.isEmpty,lease == .invalid,
+                  due || (nextCheck.map{(0...15).contains($0.timeIntervalSinceNow)} ?? false) {
+            lease=UIApplication.shared.beginBackgroundTask(withName:"Nazem report"){[weak self] in
+                Task { @MainActor in self?.finishLease() }
+            }
+            Task {await self.tick()}
+        }
+    }
+    private func armTimer(){
+        timer?.invalidate()
+        guard let next=nextDate() else{nextCheck=nil;return}
+        nextCheck=next
+        let t=Timer(fire:next,interval:0,repeats:false){[weak self] _ in
             Task { @MainActor in
-                if UIApplication.shared.applicationState == .active {await Daily.shared.tick()}
+                guard let self else{return}
+                await self.tick()
+                self.armTimer()
             }
         }
+        timer=t
+        RunLoop.main.add(t,forMode:.common)
     }
     func select(_ id:UUID,uid:String=""){
         if active==id.uuidString && (uid.isEmpty || uid==identity){return}
@@ -187,37 +229,48 @@ private final class NoRedirect:NSObject,URLSessionTaskDelegate {
         schedule()
     }
     func configure(){
+        revision=UUID()
         defaults.set(enabled,forKey:"daily.enabled")
         defaults.set(minute,forKey:"daily.minute")
         defaults.set(days,forKey:"daily.days")
         failures=0;lastAttempt = .distantPast
         schedule()
     }
-    func schedule(){
-        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier:taskName)
-        guard enabled,!identity.isEmpty,!days.isEmpty else{return}
-        let request=BGAppRefreshTaskRequest(identifier:taskName)
+    private func nextDate()->Date? {
+        guard enabled,!identity.isEmpty,!days.isEmpty else{return nil}
         let now=Date()
-        for offset in 0...7 {
-            let target=calendar.startOfDay(for:now).addingTimeInterval(Double(offset*86400+minute*60))
-            if !days.contains(calendar.component(.weekday,from:target)){continue}
-            if target>now {request.earliestBeginDate=target;break}
-            if offset==0 && due && failures<3 {request.earliestBeginDate=now.addingTimeInterval(90);break}
+        if due && (failures<3 || dayKey(lastAttempt) != dayKey()) {
+            return max(now.addingTimeInterval(busy || restoring ? 2 : 0.2),lastAttempt.addingTimeInterval(12))
         }
+        for offset in 0...7 {
+            let target=slot.target.addingTimeInterval(Double(offset*86400))
+            if target>now && days.contains(calendar.component(.weekday,from:target)){return target}
+        }
+        return nil
+    }
+    func schedule(){
+        armTimer()
+        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier:taskName)
+        warning=""
+        guard let target=nextCheck else{return}
+        let request=BGAppRefreshTaskRequest(identifier:taskName)
+        request.earliestBeginDate=target
         do {try BGTaskScheduler.shared.submit(request)}
-        catch {note="تعذرت جدولة الفحص بالخلفية. تحقق من تحديث التطبيقات في الخلفية."}
+        catch {warning="تعذرت جدولة الفحص بالخلفية. تحقق من تحديث التطبيقات في الخلفية."}
+        if UIApplication.shared.backgroundRefreshStatus != .available {
+            warning="تحديث الخلفية غير متاح حاليًا. راجع إعدادات الآيفون ونمط الطاقة المنخفضة."
+        }
     }
     private var due:Bool {
         let now=Date()
-        let elapsed=now.timeIntervalSince(calendar.startOfDay(for:now))-Double(minute*60)
-        return enabled && !identity.isEmpty && days.contains(calendar.component(.weekday,from:now)) &&
-            elapsed>=0 && elapsed<10800 && defaults.string(forKey:"daily.sent."+key) != dayKey()
+        return slot.due(now,done:done,allowed:enabled && !identity.isEmpty && days.contains(calendar.component(.weekday,from:now)))
     }
     func tick() async {
         if let old=report,old.date != dayKey() {report=nil;note="";alerts.removeAllDeliveredNotifications()}
         if dayKey(lastAttempt) != dayKey(){failures=0}
-        guard due,!busy,failures<3,Date().timeIntervalSince(lastAttempt)>60 else{return}
+        guard due,!busy,!restoring,failures<3,Date().timeIntervalSince(lastAttempt)>=11.9 else{return}
         lastAttempt=Date()
+        defer{finishLease()}
         await check(automatic:true)
     }
     private func notify(_ title:String,_ body:String) async throws {
@@ -303,6 +356,8 @@ private final class NoRedirect:NSObject,URLSessionTaskDelegate {
     func check(automatic:Bool=false) async {
         guard !busy,!restoring,!identity.isEmpty,let id=UUID(uuidString:active) else{return}
         let day=dayKey(), token=generation
+        let appointment=slot, version=revision
+        let shouldSend=due
         var stage="التحقق من الحساب"
         busy=true;report=nil;note="جارٍ التحقق من تقرير اليوم…"
         defer{if generation==token{busy=false;schedule()}}
@@ -314,21 +369,26 @@ private final class NoRedirect:NSObject,URLSessionTaskDelegate {
             stage="جلب تقرير اليوم"
             let list=try await api.rows("activity-remain-students")
             guard token==generation else{return}
-            stage="مطابقة الحلقات"
-            let roster=try? await api.roster()
             try Task.checkCancellation()
             guard token==generation,day==dayKey() else{return}
-            let result=try DailyReport.verified(day:day,rows:list,roster:roster)
-            report=result
-            note=result.completeList ? "آخر فحص " + result.checked.formatted(date:.omitted,time:.shortened) : "قائمة الحلقات غير متاحة. يظهر المتبقي المؤكد فقط."
-            if result.count==0 {note="لم يُرجع الموقع طلابًا متبقين اليوم. قد لا توجد خطة لهذا اليوم."}
-            stage="إرسال الإشعار"
-            if due {
-                if result.count>0 {
-                    try await deliver(result,id:"daily."+active+"."+day,trial:false,trigger:nil)
-                } else {alerts.removeAllDeliveredNotifications()}
-                guard token==generation else{return}
-                defaults.set(day,forKey:"daily.sent."+key)
+            stage="قراءة المتبقين"
+            let current=try DailyReport(day:day,rows:list,roster:nil)
+            report=current
+            note="آخر فحص "+current.checked.formatted(date:.omitted,time:.standard)
+            if current.count==0 {note="لم يُرجع الموقع طلابًا متبقين اليوم."}
+            if shouldSend && version==revision && due {
+                stage="إرسال الإشعار"
+                if current.count>0 {
+                    try await deliver(current,id:"daily."+active+"."+appointment.stamp,trial:false,trigger:nil)
+                }
+                guard token==generation,version==revision else{return}
+                defaults.set(appointment.recording(done),forKey:ledger)
+            }
+            if UIApplication.shared.applicationState == .active && !Task.isCancelled {
+                let roster=try? await api.roster()
+                guard token==generation,day==dayKey() else{return}
+                report=(try? DailyReport.verified(day:day,rows:list,roster:roster)) ?? current
+                if report?.completeList != true {note+=" · تعذرت مطابقة قائمة الحلقات المكتملة."}
             }
             failures=0
         }catch{
@@ -336,7 +396,7 @@ private final class NoRedirect:NSObject,URLSessionTaskDelegate {
             note=diagnostic(error,stage)
             if stage=="التحقق من الحساب" {sessionNote=note}
             if case CheckError.session=error {note="تحقق من تسجيل الدخول للحساب النشط."}
-            if automatic && due {
+            if automatic && version==revision && due {
                 failures+=1
                 if failures==3 {try? await notify("تعذر التحقق من التنفيذ اليومي",note)}
             }
@@ -684,6 +744,7 @@ extension Daily {
         let token=generation
         let title=(trial ? "تجربة "+r.date : "متبقي التنفيذ اليومي")+" · "+String(r.count)
         let summary=UNMutableNotificationContent()
+        let deliveryVersion=revision
         summary.title=title+(r.sharedCompany.map{" · "+$0} ?? "")
         summary.body=r.compact
         summary.sound = .default
@@ -696,7 +757,7 @@ extension Daily {
         do {
             if includeNames && split && groups.count>1 {
                 for (i,c) in groups.prefix(48).enumerated(){
-                    guard generation==token,includeNames,split else{throw CancellationError()}
+                    guard generation==token,trial || deliveryVersion==revision,includeNames,split else{throw CancellationError()}
                     let detail=UNMutableNotificationContent()
                     detail.title=(trial ? "تجربة · " : "")+(r.sharedCompany==nil ? c.title : c.name)+" · "+String(c.students.count)
                     detail.body=c.previewNames
@@ -707,10 +768,10 @@ extension Daily {
                     try await alerts.add(UNNotificationRequest(identifier:key,content:detail,trigger:trigger))
                 }
             }
-            guard generation==token else{throw CancellationError()}
+            guard generation==token,trial || deliveryVersion==revision else{throw CancellationError()}
             ids.append(id)
             try await alerts.add(UNNotificationRequest(identifier:id,content:summary,trigger:trigger))
-            guard generation==token else{throw CancellationError()}
+            guard generation==token,trial || deliveryVersion==revision else{throw CancellationError()}
         }catch{
             alerts.removePendingNotificationRequests(withIdentifiers:ids)
             alerts.removeDeliveredNotifications(withIdentifiers:ids)
@@ -731,6 +792,10 @@ private struct ReminderOptions:View {
                         let t=Int(value.timeIntervalSince1970/60)
                         d.minute=(t%1440+1440)%1440;d.configure()
                     }),displayedComponents:.hourAndMinute).environment(\.timeZone,TimeZone(secondsFromGMT:0)!)
+                    if let next=d.nextCheck {
+                        Text("الفحص القادم · "+next.formatted(date:.abbreviated,time:.shortened)).font(.footnote)
+                    }
+                    if !d.warning.isEmpty {Text(d.warning).font(.footnote).foregroundStyle(.orange)}
                     DisclosureGroup("أيام التذكير (\(d.days.count))"){
                         ForEach(1...7,id:\.self){i in
                             Toggle(["الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت"][i-1],isOn:Binding(get:{d.days.contains(i)},set:{on in
