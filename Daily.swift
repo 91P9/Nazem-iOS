@@ -371,35 +371,7 @@ struct DailyScreen:View {
     var body:some View {
         Form {
             Section {
-                NavigationLink { Form {
-            Section("التذكير اليومي"){
-                Toggle("إرسال التذكير",isOn:Binding(get:{d.enabled},set:{on in
-                    if on{Task{await d.authorize()}}else{d.enabled=false;d.configure()}
-                }))
-                if d.enabled {
-                    DatePicker("بتوقيت الرياض",selection:Binding(get:{Date(timeIntervalSince1970:Double(d.minute*60))},set:{value in
-                        let t=Int(value.timeIntervalSince1970/60)
-                        d.minute=(t%1440+1440)%1440;d.configure()
-                    }),displayedComponents:.hourAndMinute).environment(\.timeZone,TimeZone(secondsFromGMT:0)!)
-                    DisclosureGroup("أيام التذكير (\(d.days.count))"){
-                        ForEach(1...7,id:\.self){i in
-                            Toggle(["الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت"][i-1],isOn:Binding(get:{d.days.contains(i)},set:{on in
-                                if on {d.days.append(i)}else if d.days.count>1 {d.days.removeAll{$0==i}}
-                                d.configure()
-                            }))
-                        }
-                    }
-                    Toggle("معاينة أسماء الطلاب",isOn:$d.includeNames)
-                    if d.includeNames {
-                        Toggle("إشعار صامت لكل حلقة مع الملخص",isOn:$d.split)
-                        Text("يعرض الملخص عينة من الحلقة الأولى، أو اختر إشعارات منفصلة لأول ٤٨ حلقة لعرض ثلاثة أسماء لكل حلقة. افتح التقرير لبقية الأسماء.").font(.footnote)
-                    }
-                    Text("قد تظهر الأسماء على شاشة القفل حسب إعدادات المعاينة. افتح التقرير لعرض القوائم الطويلة.").font(.footnote).foregroundStyle(.secondary)
-                    Button("تجربة الإشعار"){Task{await d.test()}}
-                }
-                Text("لآخر حساب مفتوح فقط. قد يؤخر الآيفون فحص الخلفية. عند اكتمال جميع الحلقات لا يُرسل تذكير.").font(.footnote).foregroundStyle(.secondary)
-            }
-                }.navigationTitle("التذكير اليومي") } label:{Label("التذكير والإشعارات",systemImage:"bell.badge")}
+                NavigationLink {ReminderOptions(d:d) } label:{Label("التذكير والإشعارات",systemImage:"bell.badge")}
                 if !d.identity.isEmpty {
                     NavigationLink {Form{TrialSection(d:d)}.navigationTitle("اختبار التقرير")} label:{Label("تجربة بتاريخ محدد",systemImage:"calendar")}
                     NavigationLink {Form{RecoverySection(d:d)}.navigationTitle("الدخول")} label:{Label(d.saved ? "الدخول · محفوظ" : "استعادة الدخول",systemImage:"lock.shield")}
@@ -572,8 +544,9 @@ private struct TrialSection:View {
             if !d.previewNote.isEmpty {Text(d.previewNote).font(.footnote)}
             if let r=d.previewReport {
                 Text("المتبقي "+String(r.count)+" · عدد الحلقات "+String(r.circles.count)).bold()
+                if let company=r.sharedCompany {Text(company).foregroundStyle(.secondary)}
                 ForEach(r.circles){item in
-                    DisclosureGroup(item.line){Text(item.students.joined(separator:"\n")).frame(maxWidth:.infinity,alignment:.leading)}
+                    HistoricalRow(circle:item,common:r.sharedCompany != nil).id(r.date+item.id)
                 }
             }
             Button("إلغاء التجربة المجدولة",role:.destructive){
@@ -595,6 +568,7 @@ private struct CircleRow:View {
     @State private var copied=false
     @State private var failed=false
     @State private var sendAfter=false
+    @State private var confirmed=false
     private var storage:String {"teacher."+scope+"."+circle.id}
     private func copy(){
         UIPasteboard.general.setItems([["public.utf8-plain-text":circle.message]],options:[.localOnly:true,.expirationDate:Date().addingTimeInterval(300)])
@@ -605,7 +579,7 @@ private struct CircleRow:View {
         UIApplication.shared.open(url,options:[:]){ok in failed = !ok}
     }
     private func edit(_ send:Bool){
-        sendAfter=send;draft=number.isEmpty ? "" : "+"+number;editing=true
+        confirmed=false;sendAfter=send;draft=number.isEmpty ? "" : "+"+number;editing=true
     }
     var body:some View {
         VStack(alignment:.leading,spacing:10){
@@ -642,7 +616,7 @@ private struct CircleRow:View {
             }
         }.buttonStyle(.borderless).padding(.vertical,5)
         .onAppear{number=defaults.string(forKey:storage) ?? ""}
-        .sheet(isPresented:$editing,onDismiss:{if sendAfter{sendAfter=false;launch()}}){
+        .sheet(isPresented:$editing,onDismiss:{if confirmed && sendAfter{sendAfter=false;launch()}}){
             NavigationStack {
                 Form {
                     Section(circle.title){
@@ -651,7 +625,7 @@ private struct CircleRow:View {
                     }
                     Button(sendAfter ? "حفظ وفتح واتساب" : "حفظ الرقم"){
                         guard let value=ReportCircle.phone(draft) else{return}
-                        defaults.set(value,forKey:storage);number=value;editing=false
+                        defaults.set(value,forKey:storage);number=value;confirmed=true;editing=false
                     }.disabled(ReportCircle.phone(draft)==nil)
                 }.navigationTitle("رقم المعلم").navigationBarTitleDisplayMode(.inline)
                 .toolbar{ToolbarItem(placement:.cancellationAction){Button("إلغاء"){sendAfter=false;editing=false}}}
@@ -741,6 +715,54 @@ extension Daily {
             alerts.removePendingNotificationRequests(withIdentifiers:ids)
             alerts.removeDeliveredNotifications(withIdentifiers:ids)
             throw error
+        }
+    }
+}
+
+private struct ReminderOptions:View {
+    @ObservedObject var d:Daily
+    var body:some View {Form {
+            Section("التذكير اليومي"){
+                Toggle("إرسال التذكير",isOn:Binding(get:{d.enabled},set:{on in
+                    if on{Task{await d.authorize()}}else{d.enabled=false;d.configure()}
+                }))
+                if d.enabled {
+                    DatePicker("بتوقيت الرياض",selection:Binding(get:{Date(timeIntervalSince1970:Double(d.minute*60))},set:{value in
+                        let t=Int(value.timeIntervalSince1970/60)
+                        d.minute=(t%1440+1440)%1440;d.configure()
+                    }),displayedComponents:.hourAndMinute).environment(\.timeZone,TimeZone(secondsFromGMT:0)!)
+                    DisclosureGroup("أيام التذكير (\(d.days.count))"){
+                        ForEach(1...7,id:\.self){i in
+                            Toggle(["الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت"][i-1],isOn:Binding(get:{d.days.contains(i)},set:{on in
+                                if on {d.days.append(i)}else if d.days.count>1 {d.days.removeAll{$0==i}}
+                                d.configure()
+                            }))
+                        }
+                    }
+                    Toggle("معاينة أسماء الطلاب",isOn:$d.includeNames)
+                    if d.includeNames {
+                        Toggle("إشعار صامت لكل حلقة مع الملخص",isOn:$d.split)
+                        Text("يعرض الملخص عينة من الحلقة الأولى، أو اختر إشعارات منفصلة لأول ٤٨ حلقة لعرض ثلاثة أسماء لكل حلقة. افتح التقرير لبقية الأسماء.").font(.footnote)
+                    }
+                    Text("قد تظهر الأسماء على شاشة القفل حسب إعدادات المعاينة. افتح التقرير لعرض القوائم الطويلة.").font(.footnote).foregroundStyle(.secondary)
+                    Button("تجربة الإشعار"){Task{await d.test()}}
+                }
+                Text("لآخر حساب مفتوح فقط. قد يؤخر الآيفون فحص الخلفية. عند اكتمال جميع الحلقات لا يُرسل تذكير.").font(.footnote).foregroundStyle(.secondary)
+            }
+    }.navigationTitle("التذكير اليومي")}
+}
+
+private struct HistoricalRow:View {
+    let circle:ReportCircle
+    let common:Bool
+    @State private var expanded=false
+    var body:some View {
+        VStack(alignment:.leading,spacing:8){
+            Text(common ? circle.name+" · "+String(circle.students.count) : circle.line).font(.headline)
+            Text(circle.students.prefix(expanded ? circle.students.count : 3).joined(separator:"\n")).font(.subheadline).lineSpacing(4)
+            if circle.students.count>3 {
+                Button(expanded ? "إخفاء البقية" : "عرض البقية (\(circle.students.count-3))"){expanded.toggle()}.buttonStyle(.borderless)
+            }
         }
     }
 }
