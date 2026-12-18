@@ -1,6 +1,6 @@
 'use strict'
 const $=id=>document.getElementById(id)
-const messages={locked:'أدخل مفتاح الاستضافة الصحيح.',setup:'أضف مفتاح OWNER_KEY من ٢٤ حرفًا أو أكثر في خادمك.',session:'تحقق من تسجيل دخول ناظم أو جدّد الجلسة.',identity:'الحساب مختلف. احذف الربط قبل تغيير الحساب.',partial:'وصل جزء من التقرير فقط.',date:'تعذرت مطابقة التاريخ.',source:'تعذر الاتصال بموقع ناظم.',format:'تعذر التحقق من صيغة التقرير.',revoked:'أعد تفعيل الإشعارات.',duplicate:'تكرّر طالب في الحلقة.',subscription:'اربط الحساب وفعّل الإشعارات أولًا.',push:'لم تقبل خدمة الإشعارات الطلب.',network:'تعذر إكمال الاتصال. أعد المحاولة.',sent:'قبلت خدمة الإشعارات التقرير',complete:'لا يوجد متبقون في التقرير',checked:'تم التحقق من الحساب',expired:'تجاوز الفحص الوقت المحدد',invalid:'تحقق من الوقت والأيام.'}
+const messages={limit:'محاولات كثيرة. انتظر خمس دقائق ثم أعد المحاولة.',locked:'سجّل الدخول من جديد.',setup:'يحتاج مسؤول الاستضافة إكمال الإعداد.',session:'تحقق من تسجيل دخول ناظم أو جدّد الجلسة.',identity:'الحساب مختلف. احذف الربط قبل تغيير الحساب.',partial:'وصل جزء من التقرير فقط.',date:'تعذرت مطابقة التاريخ.',source:'تعذر الاتصال بموقع ناظم.',format:'تعذر التحقق من صيغة التقرير.',revoked:'أعد تفعيل الإشعارات.',duplicate:'تكرّر طالب في الحلقة.',subscription:'اربط الحساب وفعّل الإشعارات أولًا.',push:'لم تقبل خدمة الإشعارات الطلب.',network:'تعذر إكمال الاتصال. أعد المحاولة.',sent:'قبلت خدمة الإشعارات التقرير',complete:'لا يوجد متبقون في التقرير',checked:'تم التحقق من الحساب',expired:'تجاوز الفحص الوقت المحدد',invalid:'تحقق من الوقت والأيام.'}
 let state,registration
 function say(s=''){$('msg').textContent=s;$('msg').hidden=!s}
 function tab(settings){$('report').hidden=settings;$('settings').hidden=!settings;$('today').classList.toggle('selected',!settings);$('prefs').classList.toggle('selected',settings)}
@@ -33,10 +33,8 @@ function render(r){
  }
 }
 function update(s){
- state=s;$('unlock').hidden=true;$('app').hidden=false
+ state=s;$('login').hidden=true;$('app').hidden=false
  $('next').textContent=s.enabled&&s.at?'الفحص القادم · '+time(s.at)+' بتوقيت الرياض':'التذكير متوقف'
- $('account').open=!s.connected
- $('account').querySelector('summary').textContent=s.connected?'حساب ناظم · مرتبط':'ربط حساب ناظم'
  $('sub').textContent=s.subscribed?'يوجد جهاز مرتبط. التفعيل هنا يستبدل الجهاز السابق.':'اضغط للتفعيل ثم اختر السماح.'
  $('enabled').checked=s.enabled;$('names').checked=!!s.names
  $('clock').value=[Math.floor(s.minute/60),s.minute%60].map(n=>String(n).padStart(2,'0')).join(':')
@@ -47,7 +45,10 @@ function update(s){
 async function api(path,body={}){
  const res=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
  const data=await res.json()
- if(data.error==='locked'){$('unlock').hidden=false;$('app').hidden=true;$('groups').replaceChildren();$('hero').textContent='متابعة اليوم';state=null}
+ if(data.error==='locked'){$('next').textContent='بتوقيت الرياض';$('login').hidden=false;$('app').hidden=true;$('groups').replaceChildren();$('hero').textContent='متابعة اليوم';state=null}
+ if(data.error==='session'||data.error==='identity'){
+  $('app').hidden=true;$('login').hidden=false;$('groups').replaceChildren();$('hero').textContent='متابعة اليوم';$('next').textContent='بتوقيت الرياض'
+ }
  if(data.error)throw Error(data.error)
  if(path!=='erase')update(data)
  return data
@@ -68,11 +69,19 @@ async function start(){
  })
 }
 $('today').onclick=()=>tab(false);$('prefs').onclick=()=>tab(true)
-$('unlock').onsubmit=e=>{e.preventDefault();const key=e.target.elements.key.value;e.target.reset();act(async()=>{
- await api('unlock',{key});tab(!state.connected);if(state.connected)await api('read')
-})}
-$('login').onsubmit=e=>{e.preventDefault();const form=e.target;const data=Object.fromEntries(new FormData(form));data.remember=!!data.remember;form.elements.password.value=''
- act(async()=>{await api('connect',data);if(!state.enabled)tab(true);return 'تم ربط حساب ناظم.'})}
+$('login').onsubmit=e=>{
+ e.preventDefault()
+ const form=e.target,data=Object.fromEntries(new FormData(form))
+ form.elements.password.value=''
+ const button=form.querySelector('button')
+ button.disabled=true
+ act(async()=>{
+  await api('connect',data)
+  form.reset()
+  if(!state.enabled)tab(true)
+  return 'تم تسجيل الدخول.'
+ }).finally(()=>{button.disabled=false})
+}
 $('allow').onclick=()=>act(async()=>{
  if(!registration||!window.PushManager||!window.Notification)return 'افتح التطبيق من أيقونة الشاشة الرئيسية في متصفح يدعم الإشعارات.'
  if(await Notification.requestPermission()!=='granted')return 'فعّل إذن الإشعارات في إعدادات الجهاز.'
@@ -80,11 +89,14 @@ $('allow').onclick=()=>act(async()=>{
  let sub=await registration.pushManager.getSubscription()
  if(sub&&new Uint8Array(sub.options.applicationServerKey).toString()!==k.toString()){await sub.unsubscribe();sub=null}
  sub=sub||await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:k})
- await api('subscribe',{sub:sub.toJSON()});return 'أُرسل إشعار التفعيل. اختر الموعد وفعّل التذكير.'
+ await api('subscribe',{sub:sub.toJSON()})
+ $('enabled').checked=true
+ $('clock').focus()
+ return 'أُرسل إشعار التفعيل. اختر الوقت واضغط حفظ الموعد.'
 })
 $('time').onsubmit=e=>{e.preventDefault();const [h,m]=$('clock').value.split(':').map(Number)
  act(async()=>{await api('settings',{minute:h*60+m,days:days.flatMap((c,i)=>c.checked?[i]:[]),names:$('names').checked,enabled:$('enabled').checked});return state.enabled?'حُفظ الموعد.':'التذكير متوقف.'})}
 $('refresh').onclick=()=>act(async()=>{await api('read')})
 $('test').onclick=()=>act(async()=>{const r=await api('test');return r.result.count?'قُبل طلب إرسال التجربة.':'لا يوجد متبقون. لم يُرسل إشعار.'})
-$('erase').onclick=()=>{if(confirm('حذف بيانات الربط وإيقاف الفحص نهائيًا لهذا الحساب؟'))act(async()=>{await api('erase');location.reload()})}
+$('erase').onclick=()=>{if(confirm('حذف بيانات الربط وإيقاف الفحص نهائيًا لهذا الحساب؟'))act(async()=>{await api('erase');try{const sub=await registration?.pushManager.getSubscription();await sub?.unsubscribe()}catch{}location.reload()})}
 start()

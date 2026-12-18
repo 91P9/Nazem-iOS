@@ -77,14 +77,11 @@ export async function nazem(s,credentials,send=fetch,clock=Date.now){
   await req('login',{username:c.username,password:c.password,remember:true})
  }
  if(credentials)await login(credentials)
- let user
- try{user=await req('user')}catch(e){
-  if(credentials||e.message!=='session'||!s.recovery||s.blocked)throw e
-  s.blocked=true
-  await login(s.recovery);user=await req('user')
- }
+ const user=await req('user')
  const u=user?.user??user
- const id=String(u?.id??u?.user_id??u?.employee_id??'')
+ const raw=u?.id??u?.user_id??u?.employee_id
+ need((typeof raw==='string'&&raw.trim().length>0&&raw.length<=150)||(Number.isSafeInteger(raw)&&raw>0),'identity')
+ const id=String(raw)
  need(id&&(!s.uid||s.uid===id),'identity')
  s.uid=id;s.blocked=false
  const d=day(clock())

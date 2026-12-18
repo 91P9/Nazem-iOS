@@ -4,20 +4,20 @@
 <div id="hero">متابعة اليوم</div><div id="next">بتوقيت الرياض</div></header>
 <p id="msg" role="status" hidden></p>
 <section id="install" hidden><h2>أضف التطبيق للشاشة الرئيسية</h2><p>من سفاري اضغط «مشاركة» ثم «إضافة إلى الشاشة الرئيسية». افتح أيقونة «متابعة ناظم» لإكمال التفعيل.</p></section>
-<form id="unlock" hidden><h2>فتح المتابعة</h2><p>أدخل مفتاح الاستضافة الخاص بك (OWNER_KEY). لا تستخدم كلمة مرور ناظم هنا.</p>
-<label>مفتاح الاستضافة<input type="password" required minlength="24" name="key" autocomplete="off"></label><button>متابعة</button></form>
+<form id="login" hidden><h2>الدخول بحساب ناظم</h2>
+<p>للمدير والمشرف والمعلم. تظهر لك الحلقات التي يتيحها حسابك.</p>
+<label>اسم المستخدم<input name="username" required autocomplete="username" dir="ltr"></label><label>كلمة المرور<input type="password" name="password" required autocomplete="current-password" dir="ltr"></label>
+<p>خدمة مستقلة عن موقع ناظم. تمر بيانات الدخول عبر خادم الجهة المستضيفة للتحقق منها لدى ناظم. تُحفظ الجلسة مشفّرة دون حفظ كلمة المرور. استخدم رابطًا تثق بمالكه فقط.</p>
+<button>دخول</button></form>
 <div id="app" hidden>
 <nav><button id="today" class="selected">تقرير اليوم</button><button id="prefs">الإعدادات</button></nav>
 <div id="report"><section><div class="line"><h2>المتبقون اليوم</h2><button class="mini" id="refresh">تحديث ↻</button></div><small id="status"></small></section><div id="groups"></div></div>
 <div id="settings">
-<details id="account"><summary>حساب ناظم</summary><form id="login"><p>تُرسل البيانات إلى خادمك الخاص لتسجيل الدخول في ناظم. تُحفظ الجلسة مشفّرة. استخدمه فقط لحساب تملك صلاحية إدارته.</p>
-<label>اسم المستخدم<input name="username" required autocomplete="username" dir="ltr"></label><label>كلمة المرور<input type="password" name="password" required autocomplete="current-password" dir="ltr"></label>
-<label class="check"><input type="checkbox" name="remember">أوافق على حفظ كلمة المرور مشفّرة على خادمي لاستعادة الجلسة تلقائيًا</label><button>ربط الحساب والتحقق</button></form></details>
 <section><h2>إشعارات هذا الجهاز</h2><p id="sub"></p><button id="allow">السماح بالإشعارات</button></section>
 <form id="time"><div class="line"><h2>التذكير اليومي</h2><input type="checkbox" id="enabled" aria-label="التذكير اليومي"></div>
 <label>وقت الفحص بتوقيت الرياض<input type="time" id="clock" required></label><div id="days"></div>
 <label class="check"><input type="checkbox" id="names">إظهار أول ثلاثة أسماء لكل حلقة في الإشعار، وقد تظهر على شاشة القفل</label>
 <button>حفظ الموعد</button></form>
 <section><h2>آخر فحص</h2><p id="last"></p><button id="test" class="secondary">تجربة تقرير اليوم الآن</button></section>
-<button id="erase" class="danger">حذف الربط والبيانات من الخادم</button></div></div>
+<button id="erase" class="danger">تسجيل الخروج وحذف ربط حسابي</button></div></div>
 <footer>متابعة مستقلة · لا تُعدّل بيانات ناظم</footer></main></body></html>
