@@ -1,0 +1,10 @@
+{
+ "name":"nazem-reminders",
+ "main":"worker.js",
+ "compatibility_date":"2026-01-01",
+ "compatibility_flags":["nodejs_compat"],
+ "assets":{"directory":"./public","binding":"ASSETS"},
+ "durable_objects":{"bindings":[{"name":"CLOCK","class_name":"Clock"}]},
+ "migrations":[{"tag":"v1","new_sqlite_classes":["Clock"]}],
+ "observability":{"enabled":false}
+}
